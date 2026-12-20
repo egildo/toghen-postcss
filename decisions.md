@@ -887,7 +887,7 @@ Lib now computes every value it can, so any `oklch()` string or `color-mix(in ok
 
 ## Fixed: a member read through a reference skipped the token it names (20 December 2026)
 
-**Status:** done, not released.
+**Status:** done, in 0.2.1.
 
 **What it was.** Under `references: 'var'`, with `button.font` written as `{type.label}`, `--button-font` read `var(--type-label)` but `--button-font-letter-spacing` read `var(--track-wide)`, the reference under it. A scope that set `--type-label-letter-spacing` did not reach the button, and the specs say only the first hop is written.
 

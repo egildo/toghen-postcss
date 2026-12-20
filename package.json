@@ -1,6 +1,6 @@
 {
   "name": "@toghen/postcss",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "PostCSS plugin for resolving Toghen design tokens in CSS",
   "type": "module",
   "main": "dist/index.js",
