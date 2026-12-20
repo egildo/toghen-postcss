@@ -885,6 +885,16 @@ Lib now computes every value it can, so any `oklch()` string or `color-mix(in ok
 
 **Noticed, not fixed.** `measurements/c8` still uses the monorepo's layout, so claim 8 cannot be rerun as documented.
 
+## Fixed: a member read through a reference skipped the token it names (20 December 2026)
+
+**Status:** done, not released.
+
+**What it was.** Under `references: 'var'`, with `button.font` written as `{type.label}`, `--button-font` read `var(--type-label)` but `--button-font-letter-spacing` read `var(--track-wide)`, the reference under it. A scope that set `--type-label-letter-spacing` did not reach the button, and the specs say only the first hop is written.
+
+**Fixed:** a member that lives in the token a reference names is written as that token's member property when it has one, `var(--type-label-letter-spacing)`, in the declaration and in a read's fallback alike. Where the target has no property for the member, as for a shadow's colour, the search goes on in the target as before.
+
+**What it changes of the ruling of 8 October 2026** (*`composites: 'shorthand'` declares a composite's own property…*). That entry left the member property of a referenced composite undone because `stroke.subtle` sits at a key that is not a CSS property and so has no member properties. That still holds: such a target is walked through, and `--card-border-width` still reads `var(--space-1)`. Only a target that has the property is now named.
+
 ## Open questions
 
 - *Moot since 13 October 2026.* **A single read in a state's scope, through a reference.** It now holds for a pin to a state too. A block in a

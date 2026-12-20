@@ -852,7 +852,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
    * A path that walks through a reference continues in its target: in
    * `ds.button.shadow.0.color`, where `button.shadow` is `{elevation.raised}`,
    * the member lives in `elevation.raised`, and that is where its reference
-   * is read.
+   * is read. It stops at the first target with a property of its own for the
+   * member, `var(--type-label-letter-spacing)`: one hop, as for a whole token.
    */
   function withVars(path: string, mode: string | undefined): unknown {
     const { owner, rest } = ownerOf(path);
@@ -861,7 +862,11 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     for (let k = 0; k < rest.length; k++) {
       const at = rest.slice(0, k).join('.');
       const through = refs.find((r) => r.at === at && !r.interpolated);
-      if (through) return withVars([through.to, ...rest.slice(k)].join('.'), mode);
+      if (!through) continue;
+      const target = [through.to, ...rest.slice(k)].join('.');
+      // A member the target has a property of its own for is that property: the first hop, as a whole token's is.
+      const property = propertyOf(target, mode);
+      return property ? `var(${property})` : withVars(target, mode);
     }
 
     let value: any = overlay(owner, mode, refs);

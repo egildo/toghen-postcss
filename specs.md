@@ -165,6 +165,10 @@ replace from `referencesOf()`'s `to`, never by scanning.
 **Only the first hop**, so each tier points at the tier directly below it and a
 chain survives into the browser one link at a time. Writing the last hop would
 be `'resolve'` with extra steps.
+A member reached through a reference follows the same rule: where `button.font`
+is `{type.label}`, `--button-font-letter-spacing` is
+`var(--type-label-letter-spacing)`. A target with no property for that member
+is walked through to the next one.
 
 **The path is resolved first, always.** A missing token, a cycle and a dangling
 reference fail in `resolveValue()` with the core's message, in either setting;
