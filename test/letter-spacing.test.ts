@@ -68,4 +68,42 @@ describe('a letterSpacing token, written', () => {
     assert.match(out, /--track-fixed: 1px;/);
     assert.doesNotMatch(out, /object Object|toghen\(/);
   });
+
+  it('through a whole-value reference, as the member property of the token it names, with typography font', async () => {
+    const aliased: ResolverDocument = {
+      ...doc,
+      sets: {
+        base: {
+          sources: [
+            {
+              ...(doc.sets!.base as { sources: Record<string, unknown>[] }).sources[0],
+              type: {
+                label: {
+                  $type: 'typography',
+                  $value: {
+                    fontFamily: ['Inter'],
+                    fontSize: { value: 12, unit: 'px' },
+                    fontWeight: 500,
+                    lineHeight: 1.5,
+                    letterSpacing: '{track.wide}',
+                  },
+                },
+              },
+              button: { font: { $type: 'typography', $value: '{type.label}' } },
+            },
+          ],
+        },
+      },
+    } as ResolverDocument;
+    const system = new Resolver(aliased).resolveContextsToDesignSystem();
+    const out = (
+      await postcss([toghenPlugin({ system, onUnresolved: 'throw', references: 'var', typography: 'font' })]).process(
+        '@layer tokens { :root { @toghen declare ds; } } @toghen mixins;',
+        { from: undefined },
+      )
+    ).css.replace(/\s+/g, ' ');
+    assert.match(out, /--type-label-letter-spacing: var\(--track-wide\);/);
+    assert.match(out, /--button-font-letter-spacing: var\(--type-label-letter-spacing\);/);
+    assert.match(out, /letter-spacing: var\(--button-font-letter-spacing, var\(--type-label-letter-spacing\)\)/);
+  });
 });

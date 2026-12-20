@@ -737,7 +737,7 @@ describe("references: 'var'", () => {
       css,
       /@mixin --type-body \{[^}]*font-family: var\(--type-body-font-family, var\(--font-stack\)\); font-size: var\(--type-body-font-size, var\(--font-size-md\)\); font-weight: var\(--type-body-font-weight, 400\); line-height: var\(--type-body-line-height, 1.5\) \}/,
     );
-    assert.match(css, /@mixin --type-alias \{[^}]*font-family: var\(--type-alias-font-family, var\(--font-stack\)\);/);
+    assert.match(css, /@mixin --type-alias \{[^}]*font-family: var\(--type-alias-font-family, var\(--type-body-font-family\)\);/);
   });
 
   it('writes a member path as its reference, following a reference it walks through', async () => {
