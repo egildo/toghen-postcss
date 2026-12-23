@@ -521,6 +521,7 @@ These appear only with `bind: 'chain'`.
 
 | Message | Cause | Fix |
 |---|---|---|
+| `Cannot write the <word>: name a collection. The name may be left out only when the system has exactly one.` | `@toghen contexts`, `@toghen mixins` or `@toghen spellings` stands without an argument, and the system has several collections. | Write the collection's name after the word, once for each collection. |
 | `Cannot read "@toghen": a word must follow it: contexts, mixins, spellings or declare.` | `@toghen` or `@t` stands alone. | Write the directive's word. |
 | `Cannot read "<directive>": the word is read in lower case: write "<word>".` | The word is in capitals, as in `@toghen Mixins`. | Write it in lower case. |
 | `Cannot write "<directive>": it was added to the stylesheet after the plugin had written its mixins and spellings. List the plugin that adds it, such as an import plugin, before @toghen/postcss.` | A `@toghen mixins` or `@toghen spellings` comes from a file that a plugin listed after this one imports. | List that plugin first. |

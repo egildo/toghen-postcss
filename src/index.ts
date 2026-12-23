@@ -612,6 +612,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       let outcome: ReturnType<typeof contexts>;
       try {
         path = inCollection(noForm(path));
+        if (path === '')
+          throw new BaseError(
+            `Cannot write the ${word}: name a collection. The name may be left out only when the system has exactly one.`,
+          );
         outcome = writing ? writing(atRule, result, path) : contexts(atRule, result, path, members);
       } catch (err) {
         if ((err as Error)?.name === 'CssSyntaxError') throw err;

@@ -1,6 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { flat, run, warned } from './fixture-composites.js';
+import postcss from 'postcss';
+import { Resolver } from '@toghen/lib';
+import toghenPlugin from '../src/index.js';
+import { doc, flat, run, warned } from './fixture-composites.js';
 
 const ACCENT = '#1a66e6';
 
@@ -141,4 +144,21 @@ describe('a directive that is not complete, or not in lower case', () => {
       assert.equal(out.css, flat(input));
     });
   }
+
+  it('asks for the name of a collection when the system has two and none is named', async () => {
+    const system = new Resolver(doc()).resolveContextsToDesignSystem();
+    const other = new Resolver({ ...doc(), name: 'other' }).resolveContextsToDesignSystem();
+    system.addCollection(other.getCollection('other')!);
+    const on = async (input: string) =>
+      (await postcss([toghenPlugin({ system, onUnresolved: 'warn' })]).process(input, { from: undefined })).warnings().map((w) => w.text);
+    for (const word of ['contexts', 'mixins', 'spellings']) {
+      assert.deepEqual(await on(`@toghen ${word};`), [
+        `[@toghen/postcss] Cannot write the ${word}: name a collection. The name may be left out only when the system has exactly one.`,
+      ]);
+      assert.deepEqual(
+        (await on(`@toghen ${word} other;`)).filter((w) => /name a collection|not found/.test(w)),
+        [],
+      );
+    }
+  });
 });
