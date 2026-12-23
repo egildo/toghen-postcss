@@ -12,7 +12,7 @@ Install the plugin, the library and the mixins polyfill, which expands `@apply` 
 pnpm add -D @toghen/postcss @toghen/lib @csstools/postcss-mixins postcss
 ```
 
-The library is the plugin's peer, not its dependency: the plugin uses your copy, the one you build the system with below. One copy matters. The plugin recognises the library's errors by their class, and a second copy's errors would not be recognised, so a missing token that should be skipped would stop the build. To use a commit not yet released, install both from their repositories by git URL, `git+https://codeberg.org/Toghen/postcss.git#main` and `git+https://codeberg.org/Toghen/lib.git#main`, as the [library's guide](https://codeberg.org/Toghen/lib/src/branch/main/guide.md#from-the-repository) shows, allowing both builds.
+The library is the plugin's peer, not its dependency: the plugin uses your copy, the one you build the system with below. One copy matters. The plugin recognises the library's errors by their class, and does not recognise a second copy's. A message then names the wrong cause, and with `bind: 'chain'` one token that you added to the system by hand makes the whole `@toghen contexts` fail. To use a commit not yet released, install both from their repositories by git URL, `git+https://codeberg.org/Toghen/postcss.git#main` and `git+https://codeberg.org/Toghen/lib.git#main`, as the [library's guide](https://codeberg.org/Toghen/lib/src/branch/main/guide.md#from-the-repository) shows, allowing both builds.
 
 List Toghen first and the polyfill after it, in the same pipeline. Toghen writes the mixins before any plugin starts, so the polyfill finds them; listed after the polyfill, Toghen still writes them, but nothing expands them. The polyfill's `preserve: true` keeps each `@apply` beside what it expands to. A plugin that brings in other files, such as an import plugin, goes before Toghen: a `@toghen mixins` or `@toghen spellings` that arrives after Toghen has written its mixins is reported and left as it is. Add a nesting polyfill after them only for a target without native CSS nesting. Toghen must see the whole sheet before any plugin that parses selectors or flattens nesting.
 
@@ -292,6 +292,8 @@ A group can have parts and no rest of its own, when its rest comes from elsewher
 ```
 
 Each part sets its own property, so the recipe's value shows until a part applies. Apply `--chip` after the recipe.
+
+A text style in a part is taken member by member. `hover.font` may hold a letter spacing that `font` at rest lacks, and the part sets it. A member that the part's style leaves out keeps the value at rest. The [reference](./reference.md#toghen-mixins) has the rule for each member.
 
 When two parts match at once, the token with more parts wins. On a tie, the one whose latest differing axis comes later in the vocabulary wins: the axes as declared, then the values of each axis as declared. This is the core's answer, [`applies()`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#appliescomponent-selection-mode-recordstring-string), and the mixin writes it into the order of its rules: rules with more parts come after rules with fewer, then in the tie order. Each rule puts its spelling inside `:where()`, so every part rule weighs the same as the rule that applies the mixin, and a spelling's weight never decides which part wins: not a `:hover` against an at-rule or a `:where()` later in the vocabulary, and not an id against a chain of lighter spellings. Two values of one axis can match at once in a browser, as `:hover` and `:active` do; the core is never asked that, and the value declared later wins. The key order in your document is not read. Declare the `variant` axis first and the state axes after. Nest a value's own state inside the value, so the value keeps its look under a state. The example does this for `selected`, which is a value of the selection axis: `button.selected.hover`, whose rule comes after every rule of one part.
 
@@ -792,6 +794,14 @@ With `bind: 'chain'`, the token's property is composed from one link property pe
 - `initial` says that a context defines no value, so a light element inside a dark one does not inherit the dark value.
 - The chain's behaviour in nested elements is checked in browsers. See [the measurements](./measurements/RESULTS.md).
 
+Only a token's own property is chained. A text style, or the property of a member such as `--card-border-color`, is not. Where two modifiers change one of these, the later block wins whole, and under `references: 'var'` the build warns:
+
+```text
+Cannot chain "ds.card.border" (color): only a token's own property is chained, not a text style or a member of a composite. Modifiers: theme, density. Each block writes it whole, bound early: where two of them apply, one wins whole.
+```
+
+Give each member that changes a token of its own, and refer to it. A border with the colour `{line.color}` and the width `{line.width}` follows the theme for one and the density for the other.
+
 ## Theme a system with a map
 
 The same resolver document with another overrides map gives another stylesheet. The map sends a file reference, as the document writes it, to another file. The example's [warm.overrides.json](https://codeberg.org/Toghen/lib/src/branch/main/example/warm.overrides.json) reads `roles.warm.tokens.json` wherever the document says `roles.tokens.json`. Build the system twice, once with the map, and run the plugin once per system:
@@ -878,6 +888,7 @@ Cannot resolve token "ds.nothing.color": Token 'nothing.color' not found in coll
 - **A token is not written.** A path has a typo: `Cannot resolve token "ds.button.colour": Token 'button.colour' not found in collection 'ds' for mode 'light/regular'.`
 - **The build says a collection is not found.** The system has two token collections, so a path needs its collection name: `Cannot resolve token "text.default": Collection 'text' not found.`
 - **The build warns about a token that changes under two modifiers.** Use `bind: 'chain'`, or `references: 'var'` and the declarations you need. See [Make a token follow two modifiers](#make-a-token-follow-two-modifiers) for the message and the two fixes in context.
+- **The build says it cannot chain a token.** The message names the modifiers and the cause. For a text style or a member of a composite, see [Make a token follow two modifiers](#make-a-token-follow-two-modifiers). For the other causes, see [the reference](./reference.md#messages-for-chains).
 - **A colour is transparent, or a subtree ignores its `color-scheme`, in the production build only.** Lightning CSS lowered the `light-dark()` pairs after the plugin. Exclude `Features.LightDark`, as [When Lightning CSS runs after the plugin](#when-lightning-css-runs-after-the-plugin) shows.
 - **The linter flags an at-rule.** If the linter does not know `@toghen`, `@mixin`, `@apply`, `@contents`, `@custom-media` or `@custom-selector`, add them to its list of at-rules that it ignores.
 - **The plugin does not run at all.** `postcss` is a peer dependency. Check that the configuration exports the plugin in the module format your build tool loads.
