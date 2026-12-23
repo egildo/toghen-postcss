@@ -527,7 +527,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     /** A `:toghen(…)` or `:t(…)` selector is not the plugin's any more. */
     Rule(rule, { result }) {
       if (!RETIRED_SELECTOR.test(rule.selector)) return;
-      report(
+      // Once: PostCSS visits the rule again when a declaration inside it changes.
+      reportOnce(
         rule,
         result,
         `[@toghen/postcss] Cannot use "${rule.selector}": the :toghen() and :t() selectors are retired: write the rule for a context with @apply --when-<modifier>-<context> { … } (with @toghen mixins), or select the context's own spelling. The rule is left as written.`,

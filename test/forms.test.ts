@@ -99,6 +99,15 @@ describe('the directives that retired', () => {
     await assert.rejects(run('.a:t(theme=dark) { x: 1; }'), /selectors are retired/);
   });
 
+  it('reports a retired selector once when its rule holds a read, which makes PostCSS visit the rule again', async () => {
+    const out = await warned('.a:t(theme=dark) { x: t(ds.card.pad); } .b:t(theme=dark) { x: 1; }');
+    assert.match(out.css, /\.a:t\(theme=dark\) \{ x: var\(--card-pad, 16px\) \}/);
+    assert.deepEqual(
+      out.warnings.map((w) => /Cannot use "[^"]+"/.exec(w)?.[0]),
+      ['Cannot use ".a:t(theme=dark)"', 'Cannot use ".b:t(theme=dark)"'],
+    );
+  });
+
   it('reports the options tokenLayer and stateLayer once per stylesheet, and ignores them', async () => {
     const out = await warned('.a { x: t(ds.card.pad); }', { tokenLayer: 'tokens', stateLayer: 'states' } as never);
     assert.equal(out.css, '.a { x: var(--card-pad, 16px) }');
