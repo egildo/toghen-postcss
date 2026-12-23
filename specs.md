@@ -142,7 +142,7 @@ A family name is written bare only when it is a single CSS identifier or a gener
 
 - **Quoted:** a name containing a space, a name that is not a single identifier (a digit first, punctuation), and a name that is a CSS-wide or reserved keyword (`inherit`, `initial`, `unset`, `revert`, `revert-layer`, `default`). Double quotes, with a backslash, a double quote and a line break inside the name escaped (`\\`, `\"`, `\a `): the value is a font's name, not CSS text, so a CSS escape written in it by hand is not read as one.
 - **Bare:** a single identifier that is not a keyword (`Inter`), a generic family (`serif`, `sans-serif`, `monospace`, `cursive`, `fantasy`, `system-ui`, `ui-serif`, `ui-sans-serif`, `ui-monospace`, `ui-rounded`, `math`, `emoji`, `fangsong`), and a `var()`.
-- **Everywhere a family is spelled:** the `font` shorthand, a `font-family` longhand, a single `toghen()` read of a `fontFamily` token, and a typography member's family. One function spells them.
+- **Everywhere a family is spelled:** the `font` shorthand, a `font-family` longhand, a single `toghen()` read of a `fontFamily` token, one name of it read by its index (`font.stack.0`), and a typography member's family. One function spells them.
 - **Not chosen:** quoting only what is strictly needed (it leaves `Icon Sans` bare and loses the author's quotes), and quoting every non-generic family (`Inter` included), which moves the most output for no gain. Both spellings are valid CSS, so no rendering changes.
 
 ### References kept as `var()`

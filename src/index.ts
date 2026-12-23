@@ -833,16 +833,22 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
   function spellAs(type: string | undefined, value: unknown, font = typography === 'font'): string {
     if (type === 'cubicBezier') return cubicBezierToCss(value);
     if (type === 'fontFamily') return fontFamilyList(value);
+    if (type === 'familyName') return fontFamilyList([value]);
     if (type === 'typography' && font) return fontShorthand(value);
     return valueToCss(value);
   }
 
-  /** The type at a lookup path: a token's, or a member's where `MEMBER_TYPES` knows it. */
+  /**
+   * The type at a lookup path: a token's, or a member's where `MEMBER_TYPES` knows it. One name of a family,
+   * read by its index, is a `familyName`: spelled as a family is, and not split at a comma.
+   */
   function typeAt(path: string, mode: string | undefined): string | undefined {
     const token = system.resolveToken(path, mode);
     if (token) return token.$type;
     const { owner, rest } = ownerOf(path);
-    return rest.length === 1 ? MEMBER_TYPES[system.resolveToken(owner, mode)?.$type ?? '']?.[rest[0]] : undefined;
+    const type = system.resolveToken(owner, mode)?.$type;
+    const typeOf = (at: string[]) => (at.length === 0 ? type : at.length === 1 ? MEMBER_TYPES[type ?? '']?.[at[0]] : undefined);
+    return typeOf(rest) ?? (typeOf(rest.slice(0, -1)) === 'fontFamily' ? 'familyName' : undefined);
   }
 
   /**

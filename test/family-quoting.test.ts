@@ -44,6 +44,8 @@ const doc: ResolverDocument = {
             keywords: { $value: ['inherit', 'initial', 'unset', 'revert', 'revert-layer', 'default', 'Zeta'] },
             escapes: { $value: ['Alpha Beta\\', 'Say \\"Hi\\"', 'Alpha\nBeta', 'Alpha\r\fBeta', 'serif'] },
             alias: { $value: '{font.spaced}' },
+            comma: { $value: ['Alpha, Beta', 'serif'] },
+            stack: { $value: ['{font.spaced}', 'serif'] },
           },
           text: {
             $type: 'typography',
@@ -92,10 +94,7 @@ describe('a family name is quoted when it has a space', () => {
   it('escapes a backslash and a line break, which a CSS string cannot hold as they are', async () => {
     const css = await run(':root { @toghen declare ds.font.escapes; }');
     // The written text: PostCSS reads a raw line break in a string back without a word, and a browser drops the declaration.
-    assert.equal(
-      css,
-      String.raw`:root { --font-escapes: "Alpha Beta\\", "Say \\\"Hi\\\"", "Alpha\a Beta", "Alpha\d \c Beta", serif; }`,
-    );
+    assert.equal(css, String.raw`:root { --font-escapes: "Alpha Beta\\", "Say \\\"Hi\\\"", "Alpha\a Beta", "Alpha\d \c Beta", serif; }`);
     assert.equal(postcss.parse(css).toString(), css);
   });
 
@@ -115,6 +114,15 @@ describe('the same spelling in every place a family is written', () => {
   it('a typography member read on its own', async () => {
     assert.equal(await fontFamily('ds.text.list.fontFamily'), 'var(--text-list-font-family, "Alpha Beta", Zeta, sans-serif)');
     assert.equal(await fontFamily('ds.text.ref.fontFamily'), 'var(--text-ref-font-family, "Alpha Beta", Zeta, sans-serif)');
+  });
+
+  it('one name read by its index, of a family token and of a typography member: a name, not a list', async () => {
+    assert.equal(await fontFamily('ds.font.odd.0'), '"3Dumb"');
+    assert.equal(await fontFamily('ds.font.comma.0'), '"Alpha, Beta"');
+    assert.equal(await fontFamily('ds.font.array.2'), 'sans-serif');
+    assert.equal(await fontFamily('ds.text.list.fontFamily.0'), '"Alpha Beta"');
+    assert.equal(await fontFamily('ds.text.ref.fontFamily.0'), '"Alpha Beta"');
+    assert.equal(await run('p { font-family: toghen(ds.font.stack.0); }', { references: 'var' }), 'p { font-family: var(--font-spaced); }');
   });
 
   it('the font shorthand, read and declared', async () => {
