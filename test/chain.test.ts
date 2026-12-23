@@ -571,6 +571,31 @@ describe("bind: 'chain' — text styles and members", () => {
     assert.deepEqual((await run('@toghen contexts ds;', apart, RESOLVE)).warnings, []);
   });
 
+  it("warns under references: 'resolve' of a token that refers to one a later modifier gives back as it is by default", async () => {
+    const d = (compact: object) =>
+      world(
+        { t: color(BLUE), copy: color('{t}'), card: { boxShadow: shade('{t}') } },
+        {
+          theme: modifier('theme', 'light', { light: null, dark: { t: { $value: RED } } }),
+          density: modifier('density', 'cosy', { cosy: null, compact }),
+        },
+      );
+    const shade = (tint: unknown) => ({ $type: 'shadow', $value: { color: tint, offsetX: px(0), offsetY: px(1), blur: px(2) } });
+    const refers = (token: string) =>
+      `[@toghen/postcss] Cannot chain "${token}": it refers to "ds.t", which depends on theme, density, and references: 'resolve' writes that value bound early. Use references: 'var'.`;
+    const RESOLVE = { references: 'resolve', bind: 'chain' } as const;
+
+    const out = await run('@toghen contexts ds;', d({ t: { $value: BLUE } }), RESOLVE);
+    assert.ok(!block(out.css, "[data-density='compact']").some((w) => w.startsWith('--copy')), out.css);
+    assert.deepEqual(out.warnings, [refers('ds.copy'), refers('ds.card.boxShadow')]);
+
+    // where the blocks of both write it, the two-modifier warning says it already; where one modifier changes it, it is right
+    const both = await run('@toghen contexts ds;', d({ t: { $value: srgb(0, 255, 0) } }), RESOLVE);
+    assert.equal(both.warnings.length, 2);
+    for (const warning of both.warnings) assert.match(warning, /changes under 'theme' and 'density'/);
+    assert.deepEqual((await run('@toghen contexts ds;', d({ w: color(RED) }), RESOLVE)).warnings, []);
+  });
+
   it('counts for a member only the modifiers that change that member', async () => {
     // theme gives another style, and density changes the size of both: each member of `body` has one modifier
     const styles = world(

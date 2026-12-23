@@ -1901,9 +1901,12 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     // One whose text changes stays in the blocks where its value does, and a text style goes in those of the modifiers
     // that change it; either is said when they are more than one.
     // ponytail: the combinations multiply with the modifiers one token depends on; pairs of modifiers would do for many.
-    const looseIn = (lookup: string, chain: Chain | undefined, whole: boolean, on: string[]) => {
+    // Under 'resolve' a token with no link, one that refers to another, is asked about whole too: true when it needs a warning.
+    const looseIn = (lookup: string, chain: Chain | undefined, isBlock: boolean, on: string[]): boolean => {
+      const whole = isBlock ? typography === 'font' : references === 'resolve' && chain?.links.length === 0;
       const members = [...(whole ? [''] : []), ...new Set(modes.flatMap((mode) => declaredMembers(lookup, mode)))];
-      if (members.length === 0 || on.length === 0) return;
+      // Under 'resolve' only a warning can come of it, and that takes two modifiers.
+      if (members.length === 0 || on.length < (references === 'resolve' ? 2 : 1)) return false;
       const ref = referencePath(lookup);
       const inputs = on.reduce<Record<string, string>[]>(
         (all, name) => all.flatMap((input) => contextsOf(name).map((context) => ({ ...input, [name]: context }))),
@@ -1923,10 +1926,15 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           })
         : modes.map((mode) => collection.getToken(ref, mode)?.$value);
       const said: string[] = [];
+      let own = false;
       const reach = new Set<string>();
       for (const member of members) {
         const at = (value: any) =>
-          value === null || typeof value !== 'object' ? value : member ? value[member] : [...FONT_MEMBERS].map((m) => value[m]);
+          value === null || typeof value !== 'object' || (!member && !isBlock)
+            ? value
+            : member
+              ? value[member]
+              : [...FONT_MEMBERS].map((m) => value[m]);
         // Whether the values differ between two contexts of a modifier, those of the others being the same.
         const changes = (name: string, values: unknown[]) =>
           new Set(inputs.map((input, i) => JSON.stringify([{ ...input, [name]: '' }, at(values[i])]))).size >
@@ -1942,6 +1950,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         if (steady || by.length === 1) continue;
         // Under 'resolve' the two-modifier warning says it, unless the blocks of one leave it out: a value given back as it is by default.
         if (references === 'resolve' && by.every((name) => writes(member ? `${lookup}.${member}` : lookup, name))) continue;
+        if (!member && !isBlock) {
+          own = true;
+          continue;
+        }
         said.push(member || '$value');
         for (const m of by) reach.add(m);
       }
@@ -1949,6 +1961,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         notes.push(
           `[@toghen/postcss] Cannot chain "${lookup}" (${said.join(', ')}): only a token's own property is chained, not a text style or a member of a composite. Modifiers: ${[...reach].join(', ')}. Each block writes it whole, bound early: where two of them apply, one wins whole.`,
         );
+      return own;
     };
 
     for (const lookup of lookups) {
@@ -1968,7 +1981,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       const isBlock = BLOCK_TYPES.has(type ?? '');
       const unfactored = about.nonFactorable.find((n) => n.property === '$value');
       // A text style, and a member with a property of its own, is never a chain (a token that cannot be chained gets its note below).
-      if (isBlock || !unfactored) looseIn(lookup, about.chains.$value, isBlock && typography === 'font', on);
+      const unsaid = (isBlock || !unfactored) && looseIn(lookup, about.chains.$value, isBlock, on);
       if (isBlock) continue;
 
       if (unfactored) {
@@ -1980,7 +1993,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         continue;
       }
       const chain = about.chains.$value && { ...about.chains.$value, links: about.chains.$value.links };
-      if (!chain || chain.links.length === 0) continue;
+      if (!chain || (chain.links.length === 0 && !unsaid)) continue;
 
       // A step that says something: a step that only carries the base says nothing.
       const defined = (_: number, step: Step): step is { value: unknown } => 'value' in step && !step.base;
