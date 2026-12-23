@@ -571,6 +571,23 @@ describe("bind: 'chain' — text styles and members", () => {
     assert.deepEqual((await run('@toghen contexts ds;', apart, RESOLVE)).warnings, []);
   });
 
+  it("warns under references: 'resolve' of a member that the default leaves out, where a later modifier leaves it out again", async () => {
+    // a style given whole by reference drops the letter spacing that dark brings; no block can write that
+    const d = world(
+      { plain: text(), body: text() },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { body: text({ letterSpacing: px(1) }) } }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { body: { $value: '{plain}' } } }),
+      },
+    );
+    const out = await run('@toghen contexts ds;', d, { references: 'resolve', bind: 'chain' });
+    assert.deepEqual(
+      [...out.css.matchAll(/--body-letter-spacing: [^;}]*/g)].map(([w]) => w.trim()),
+      ['--body-letter-spacing: 1px'],
+    );
+    assert.deepEqual(out.warnings, [said('ds.body', 'letterSpacing')]);
+  });
+
   it("warns under references: 'resolve' of a token that refers to one a later modifier gives back as it is by default", async () => {
     const d = (compact: object) =>
       world(

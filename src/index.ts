@@ -1904,9 +1904,13 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     };
     const flagOf = (modifier: string, context: string) => `--${ident(modifier)}--${ident(context)}`;
 
-    // Whether the blocks of a modifier hold a property written as a resolved value: it changes with the others at their defaults.
-    const writes = (lookup: string, name: string) =>
-      contextsOf(name).some((context) => !sameIn(lookup, collection.modeNamed(`${name}=${context}`), modes[0]));
+    // Whether the blocks of a modifier hold a property written as a resolved value: it changes with the others at their defaults,
+    // and one of its contexts has it (`sameIn` calls a member that both sides leave out a difference).
+    const writes = (lookup: string, member: string, name: string) => {
+      const at = contextsOf(name).map((context) => collection.modeNamed(`${name}=${context}`));
+      if (member && !at.some((mode) => declaredMembers(lookup, mode).includes(member))) return false;
+      return at.some((mode) => !sameIn(member ? `${lookup}.${member}` : lookup, mode, modes[0]));
+    };
 
     // What is written of a token beside a chain: a text style whole (`''`), and each member. Each is asked under every
     // combination of the modifiers its token depends on, and a modifier counts for what it changes. A member whose text is
@@ -1962,7 +1966,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         if (member === '' ? !steady : steady || by.length === 1) depends.set(member ? `${lookup}.${member}` : lookup, by);
         if (steady || by.length === 1) continue;
         // Under 'resolve' the two-modifier warning says it, unless the blocks of one leave it out: a value given back as it is by default.
-        if (references === 'resolve' && by.every((name) => writes(member ? `${lookup}.${member}` : lookup, name))) continue;
+        if (references === 'resolve' && by.every((name) => writes(lookup, member, name))) continue;
         if (!member && !isBlock) {
           own = true;
           continue;
