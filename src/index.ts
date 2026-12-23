@@ -1870,6 +1870,38 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     };
     const flagOf = (modifier: string, context: string) => `--${ident(modifier)}--${ident(context)}`;
 
+    // What is written of a token beside a chain: a text style whole, and each member. A member whose text is a reference,
+    // the same in every context, goes in the blocks of every modifier its token depends on, as the token does: no block
+    // undoes another's. One whose text changes stays in the blocks where its value does, and is said when a second
+    // modifier reaches it, by changing the text or through a reference in it.
+    const looseIn = (lookup: string, whole: boolean, on: string[]) => {
+      const refs = modes.flatMap((mode) => (system.resolveToken(lookup, mode) ? system.referencesOf(lookup, mode) : []));
+      const said: string[] = [];
+      const reach = new Set<string>();
+      for (const member of [...(whole ? [''] : []), ...new Set(modes.flatMap((mode) => declaredMembers(lookup, mode)))]) {
+        const at = member === '' ? lookup : `${lookup}.${member}`;
+        const texts = new Map(modes.map((mode) => [mode, textIn(at, mode)]));
+        const [first, ...others] = new Set(texts.values());
+        if (others.length === 0) {
+          if (member !== '' && first?.includes('var(')) depends.set(at, on);
+          continue;
+        }
+        const through = refs
+          .filter((r) => member === '' || r.at === '' || r.at === member || r.at.startsWith(`${member}.`))
+          .flatMap((r) => dependsOf(r.to.slice(collection.name.length + 1)));
+        const by = modifiers.filter(
+          (m) => through.includes(m.name) || new Set(m.contexts.map((c) => texts.get(collection.modeNamed(`${m.name}=${c}`)))).size > 1,
+        );
+        if (by.length < 2) continue;
+        said.push(member || '$value');
+        for (const m of by) reach.add(m.name);
+      }
+      if (said.length > 0)
+        notes.push(
+          `[@toghen/postcss] Cannot chain "${lookup}" (${said.join(', ')}): only a token's own property is chained, not a text style or a member of a composite. Modifiers: ${[...reach].join(', ')}. Each block writes it whole, bound early: where two of them apply, one wins whole.`,
+        );
+    };
+
     for (const lookup of lookups) {
       const ref = referencePath(lookup);
       let about: TokenContexts;
@@ -1884,9 +1916,12 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       }
       depends.set(lookup, on);
       const type = typeOf(lookup);
-      if (BLOCK_TYPES.has(type ?? '')) continue;
-
+      const isBlock = BLOCK_TYPES.has(type ?? '');
       const unfactored = about.nonFactorable.find((n) => n.property === '$value');
+      // A text style, and a member with a property of its own, is never a chain (a token that cannot be chained gets its note below).
+      if (references === 'var' && (isBlock || !unfactored)) looseIn(lookup, isBlock && typography === 'font', on);
+      if (isBlock) continue;
+
       if (unfactored) {
         const contexts = unfactored.involved.filter((i) => i.context !== undefined);
         notes.push(
@@ -2034,6 +2069,15 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         return written;
       },
     };
+  }
+
+  /** What {@link write} gives a path with its references kept, or `undefined` where it has no value or no CSS form. */
+  function textIn(path: string, mode: string): string | undefined {
+    try {
+      return write(path, mode, true);
+    } catch {
+      return undefined;
+    }
   }
 
   /** Whether a token writes the same resolved CSS in two modes. Anything that fails to compare is a difference. */
@@ -2194,7 +2238,7 @@ interface ChainPlan {
   lookups: string[];
   /** Tokens written as without the option, with a warning. */
   early: Set<string>;
-  /** The modifiers a token depends on, or `undefined` when the plan has nothing to say about it. */
+  /** The modifiers a token, or a member that is one reference in every context, depends on; `undefined` when the plan has nothing to say about it. */
   dependsOn(lookup: string): string[] | undefined;
   /** A chained token's declarations in the defaults (no modifier) or in a context's block; `undefined` for any other token. */
   write(lookup: string, modifier?: string, context?: string): Written[] | undefined;
