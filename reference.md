@@ -322,6 +322,7 @@ Names follow `propertyName` for a group's path; axis, value, modifier and contex
 
 Placed inside a rule. It writes one custom property per token under the path: a whole collection, a group, or one token. Each property is named by `propertyName`, and its value is the one a read of that token writes.
 
+- The mode is all that follows the first comma, up to `from`. Its pairs are separated by a space, `theme=dark density=compact`: a second comma, or a second `from`, is refused with lib's message.
 - With no mode, or the default mode, and no `from`, it writes every token.
 - With another mode, it writes only the tokens whose resolved CSS differs from the base's. The base is the `from` mode, else `defaultMode`, else the collection's default.
 - A typography token follows `typography`. A composite follows `composites`.

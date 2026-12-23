@@ -608,11 +608,12 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       return;
     }
 
+    // Split at the first `from` and the first comma, the rest kept, so that lib refuses a mode with more in it.
     const [declaring, from] = params
       .replace(/^declare\s+/, '')
-      .split(/\s+from\s+/, 2)
+      .split(/\s+from\s+([\s\S]*)/, 2)
       .map((s) => s.trim());
-    const [written, rawMode] = declaring.split(',', 2).map((s) => s.trim());
+    const [written, rawMode] = declaring.split(/,([\s\S]*)/, 2).map((s) => s.trim());
     const mode = rawMode || defaultMode;
 
     let path = written;

@@ -95,6 +95,16 @@ describe('a mode argument', () => {
       /\(mode: Density=tight\).*modifier 'density' has no context 'tight'/,
     );
   });
+
+  it('is the whole text after the first comma, or the first from, in @toghen declare: nothing after it is lost', async () => {
+    for (const [mode, refusal] of [
+      ['theme=dark, density=compact', /\(mode: theme=dark, density=compact\).*modifier 'theme' has no context 'dark,'/],
+      ['theme=dark,', /modifier 'theme' has no context 'dark,'/],
+      ['theme=light from theme=dark from density=compact', /Mode 'theme=dark from density=compact'/],
+    ] as const) {
+      await assert.rejects(run(`.c { @toghen declare ds, ${mode}; }`, doc(DENSITY)), refusal, mode);
+    }
+  });
 });
 
 describe('@toghen contexts', () => {
