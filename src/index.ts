@@ -431,6 +431,8 @@ export interface ToghenPluginOptions {
  */
 const TOGHEN_RE =
   /("(?:[^"\\]|\\[\s\S])*"?|'(?:[^'\\]|\\[\s\S])*'?|(?<![\w-])[uU][rR][lL]\((?!\s*["'])[^)]*\)?)|(?<![\w-])(?:toghen|t)\(([^,)]*)(?:,([^)]*))?\)/g;
+/** The plugin's own at-rules, in any letter case, as PostCSS matches a visitor's name. */
+const DIRECTIVE = /^(?:toghen|t)$/i;
 const MIXINS_DIRECTIVE = /^(?:mixins|spellings)(?:\s|$)/;
 const RETIRED_SELECTOR = /:(?:toghen|t)\(/;
 const HAS_CALL = /(?<![\w-])(?:toghen|t)\(/;
@@ -495,6 +497,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
   const reported = new WeakMap<Node, Set<string>>();
   /** The value the plugin wrote at a declaration, rewritten or written by a directive: what it wrote is output, not input. */
   const wrote = new WeakMap<Node, string>();
+  /** The `mixins` and `spellings` directives that were in the stylesheet at `Once`. */
+  const met = new WeakSet<Node>();
   /** The custom properties a part re-points, by the lookup of the token at rest (see {@link repointed}). */
   let repoints: Map<string, { twin: string; component: string }> | undefined;
 
@@ -522,8 +526,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           '[@toghen/postcss] The option "stateLayer" is retired and ignored: nothing replaces it. A part is nested in the rule that applies its component, in that rule\'s layer.',
         );
       }
-      root.walkAtRules(/^(?:toghen|t)$/, (atRule) => {
-        if (MIXINS_DIRECTIVE.test(atRule.params.trim())) atRuleDirective(atRule, { result });
+      root.walkAtRules(DIRECTIVE, (atRule) => {
+        if (!MIXINS_DIRECTIVE.test(atRule.params.trim())) return;
+        met.add(raw(atRule));
+        atRuleDirective(atRule, { result });
       });
     },
 
@@ -567,7 +573,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       t: visited,
       /** A read in any other at-rule's parameters (`@media (min-width: t(bp.md))`) is never read: it is reported, so 'throw' stops the build. */
       '*'(atRule, { result }) {
-        if (atRule.name === 'toghen' || atRule.name === 't') return;
+        if (DIRECTIVE.test(atRule.name)) return;
         const call = [...atRule.params.matchAll(TOGHEN_RE)].find((m) => m[1] === undefined)?.[0];
         // Once: PostCSS visits the at-rule again when a declaration inside it changes.
         if (call)
@@ -580,9 +586,18 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     },
   };
 
-  /** `mixins` and `spellings` were handled in `Once`; one left in the tree was refused there, and has been said. */
+  /**
+   * `mixins` and `spellings` were handled in `Once`: one left in the tree was refused there, and has been said. One that
+   * `Once` did not meet was added since, by a plugin listed later, and is too late for a polyfill to read what it writes.
+   */
   function visited(atRule: AtRule, helpers: { result: Result }): void {
     if (!MIXINS_DIRECTIVE.test(atRule.params.trim())) atRuleDirective(atRule, helpers);
+    else if (!met.has(raw(atRule)))
+      reportOnce(
+        atRule,
+        helpers.result,
+        `[@toghen/postcss] Cannot write "@${atRule.name} ${atRule.params}": it was added to the stylesheet after the plugin had written its mixins and spellings. List the plugin that adds it, such as an import plugin, before @toghen/postcss.`,
+      );
   }
 
   function atRuleDirective(atRule: AtRule, { result }: { result: Result }): void {
@@ -746,7 +761,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
   /**
    * The custom properties some part re-points: the twin at rest of every part token, by the lookup it is the twin of, and the
    * component that resets it. A part token's component is the group directly above the first part in its path; when parts of
-   * several components re-point one token, the outermost of them. Built once, from every collection in its default mode.
+   * several components re-point one token, the outermost of them. Built once, from every collection in its default mode,
+   * and again at each `@toghen mixins`: the system can change between two stylesheets.
    * A path that cannot be split into parts (lib throws) has none.
    */
   function repointed(): Map<string, { twin: string; component: string }> {
@@ -1464,6 +1480,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     if (path !== collection.name)
       return `[@toghen/postcss] Cannot write the mixins of "${path}": the argument is a collection, and may be left out when the system has one.`;
     const mode = collection.getDefaultMode();
+    // Not at `Once`, which runs for every stylesheet: the map is slow to build, and what follows it is written here.
+    repoints = undefined;
     // The reads below are made at a node of their own, so that nothing around the directive can matter to them.
     const reading = atRule.clone();
     const lookups = tokensUnder(path, mode);

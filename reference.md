@@ -262,7 +262,7 @@ A group's mixin is written in document order, the group before its children. The
 - **`@contents`.** A block given to `@apply --<group> { … }` lands after the group's declarations and before its parts; with no block, nothing. See the [CSS Mixins draft](https://drafts.csswg.org/css-mixins-1/).
 - **Two paths, one name.** Two paths that give one mixin name, or a group whose name is a `--when-` mixin's, stop the build whatever `onUnresolved` says, and neither is written.
 - **An error inside one group.** A lib error while writing one top-level group goes through `onUnresolved` naming that group, its mixins are left out, and the other groups are written.
-- **Order in a pipeline.** The plugin writes this directive in its `Once` hook, so a mixins polyfill listed after it finds the definitions.
+- **Order in a pipeline.** The plugin writes this directive, and `@toghen spellings`, in its `Once` hook, so a mixins polyfill listed after it finds the definitions. One that a plugin listed later adds is [reported](#messages-shared-by-the-directives), and stays in the output.
 
 The when-mixin for the example's `theme` context `dark` is:
 
@@ -510,6 +510,7 @@ These appear only with `bind: 'chain'`.
 
 | Message | Cause | Fix |
 |---|---|---|
+| `Cannot write "<directive>": it was added to the stylesheet after the plugin had written its mixins and spellings. List the plugin that adds it, such as an import plugin, before @toghen/postcss.` | A `@toghen mixins` or `@toghen spellings` comes from a file that a plugin listed after this one imports. | List that plugin first. |
 | `"<a>" and "<b>" are both written as <prop>, and the later declaration wins. Rename one of them, or give propertyName an injective rule.` | Two paths give one property name within one directive's output. | Rename one of the tokens, or give `propertyName` an injective rule. |
 | `"<member>" is written as "<name>", which is not a CSS property mdn-data knows. It is written anyway: the data may lag CSS.` | A typography member's key is not a CSS property in the data the plugin has. | Nothing, if the property is current CSS. Otherwise rename the key. |
 | `"<token>" declares its member "<member>" as <prop>, which is also the property of the token "<holder>". The token wins; the member property is not written.` | A composite's member and a token of the same name give one property. | Rename the token or the member. |

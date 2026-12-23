@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import postcss, { type ChildNode, type Container } from 'postcss';
 import postcssMixins from '@csstools/postcss-mixins';
-import { Resolver, type ResolverDocument } from '@toghen/lib';
+import { DesignToken, Resolver, type ResolverDocument } from '@toghen/lib';
 import toghenPlugin from '../src/index.js';
 
 /*
@@ -101,6 +101,18 @@ describe('a component starts every token its parts re-point again from its rest'
       '--_ui-card-background: initial; background: var(--_ui-card-background, var(--ui-card-background, #ffffff)); padding-block: var(--ui-card-padding-block, 8px); @contents; ' +
         "&:where([data-variant='primary']) { --_ui-card-background: var(--ui-card-primary-background, #0000ff) } &:where(:hover) { --_ui-card-background: var(--ui-card-hover-background, #ff0000) }",
     );
+  });
+
+  it('asks again which tokens the parts re-point at each @toghen mixins, so a system changed in place is written as a new plugin writes it', async () => {
+    const system = new Resolver(doc()).resolveContextsToDesignSystem();
+    const plugin = toghenPlugin({ system });
+    const css = '@toghen mixins; .pad { padding: t(ui.card.paddingBlock); }';
+    const first = (await postcss([plugin]).process(css, { from: undefined })).css;
+    assert.match(first, /\.pad \{ padding: var\(--ui-card-padding-block, 8px\); \}/);
+    system.getCollection('ds')!.setToken('ui.card.hover.paddingBlock', new DesignToken(px(4), 'dimension'));
+    const second = (await postcss([plugin]).process(css, { from: undefined })).css;
+    assert.match(second, /\.pad \{ padding: var\(--_ui-card-padding-block, var\(--ui-card-padding-block, 8px\)\); \}/);
+    assert.equal(second, (await postcss([toghenPlugin({ system })]).process(css, { from: undefined })).css);
   });
 
   it("writes no reset in a child group's mixin, which reads through the local property and falls back to its own", async () => {
