@@ -2,13 +2,14 @@
 
 The CSS adapter for [Toghen](https://codeberg.org/Toghen). At build time it turns a stylesheet's token reads into values, and its token document into layers, custom properties and mixins.
 
-It reads four things in a stylesheet:
+It reads five things in a stylesheet:
 
 | Directive | What it writes |
 |---|---|
 | `t()` (the long form, `toghen()`, is the same) | A token's value in a rule, as a `var()` with the value as fallback |
 | `@toghen contexts` | The custom properties of every context, one block per context, in a layer |
 | `@toghen mixins` | One mixin per component, with its parts, for `@apply` |
+| `@toghen spellings` | A name for each spelling of a part or a context, for your own rules |
 | `@toghen declare` | The custom properties of one group |
 
 Three of them in one stylesheet:
@@ -22,6 +23,7 @@ Three of them in one stylesheet:
 
 .button {
     display: inline-flex;
+    gap: t(space.sm);
     @apply --button;
 }
 ```
@@ -32,7 +34,7 @@ Three of them in one stylesheet:
 pnpm add -D @toghen/postcss @toghen/lib @csstools/postcss-mixins postcss
 ```
 
-`@toghen/lib` is a peer: the plugin uses your copy. To use a commit not yet released, install both from the repository by git URL with pnpm; see [installing from the repository](https://codeberg.org/Toghen/lib/src/branch/main/guide.md#from-the-repository).
+`@toghen/lib` is a peer: the plugin uses your copy. To use a commit not yet released, install both from their repositories by git URL with pnpm; see [installing from the repository](https://codeberg.org/Toghen/lib/src/branch/main/guide.md#from-the-repository).
 
 `@csstools/postcss-mixins` is your dependency, not the plugin's: the plugin does not depend on it, and you run it after the plugin.
 
