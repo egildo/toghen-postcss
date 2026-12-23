@@ -895,6 +895,47 @@ Lib now computes every value it can, so any `oklch()` string or `color-mix(in ok
 
 **What it changes of the ruling of 8 October 2026** (*`composites: 'shorthand'` declares a composite's own property…*). That entry left the member property of a referenced composite undone because `stroke.subtle` sits at a key that is not a CSS property and so has no member properties. That still holds: such a target is walked through, and `--card-border-width` still reads `var(--space-1)`. Only a target that has the property is now named.
 
+## Fixed: what the review of December 2026 found in the plugin (23 December 2026)
+
+**Status:** done, in 0.3.0. Three of the fixes report what used to pass in silence, so a build that passed under `'throw'` can now fail: an empty path or mode in a call, more than one comma or `from` in `@toghen declare`, and mixins or spellings that arrive late.
+
+**Where it comes from.** A review of all the packages in December 2026. The questions it left open are in house's `.reference/plans/workspace/plan-2026-12-23-rulings.md`.
+
+**Fixed:**
+
+- **A member that is a reference, under `bind: 'chain'`.** A member property asked for its modifiers by its own path, which the plan of the chains did not know. So `--card-border-color: var(--t)` was missing from the block of a modifier that `t` depends on only through a reference. Now a member whose text is one `var()` in every context is written in the blocks of every modifier that changes the member's value.
+- **A text style or a member that no chain can combine.** Under `references: 'var'` it was bound early without a word. Now a warning names the members and the modifiers. It is always a warning.
+- **A member of a part's text style with no twin at rest.** A letter spacing that only the part's style has was written nowhere. Under `typography: 'block'` a part's style with nothing at rest was refused whole. Now the part sets the property of each such member, unless the group has a token of its own for that property, such as `letterSpacing` beside `font`. Then the part re-points that token.
+- **An at-rule spelling with a line break in it, or no space after its name.** A context spelled so lost its at-rule, so its values applied always. A part spelled so stopped the build with a bare PostCSS error. One pattern now splits a spelling in the four places that do it.
+- **What follows the first comma of `@toghen declare`.** A second comma or a second `from` was thrown away. Now lib refuses it, as it does in a read.
+- **A call with an empty path or an empty mode.** `t()` and `t(path,)` did not match the pattern of a call. Now they are reported, and an empty path is called empty.
+- **`@toghen mixins` and `@toghen spellings` that arrive late.** One that an import plugin listed after Toghen brought in stayed in the output in silence. Now it is reported, and the message says to list that plugin first.
+- **The letter case of those two at-rules.** `@Toghen mixins` is read, as the other directives are. The word after the name is still read in lower case only.
+- **A plugin run again on a changed system.** The map of what the parts re-point was kept from the first stylesheet, so mixins and reads did not agree. It is worked out again at each `@toghen mixins`.
+- **A family's name.** One name read by its index is quoted as it is in the list. A backslash and a line break are escaped.
+- **A family list that refers to another list.** It keeps the reference in its place, once. An index counts in the resolved list, so a name of the other list is written as that name.
+- **A retired selector reported twice** when its rule held a read.
+- **The guide's git install,** which named folders of the old monorepo.
+
+**What the build found:**
+
+- **Writing every member in every block its token depends on is wrong.** It was the first proposal for the first fix. A block would then write a literal member with the other modifiers at their defaults, and undo on one element what another modifier says: a dark border width of 3px went back to 1px beside a compact density. Only a member with one text in every context can be written again safely. A test holds the literal case.
+- **The modifiers are asked of the member, not of its token.** The first form of the fix asked the token. On a document of 1800 tokens whose output was already right, the stylesheet grew by 28 %, and members that were right got a warning. The plugin now reads the member's value with lib's `valueAt` under each combination of the modifiers its token depends on. The combinations multiply with those modifiers. Pairs of modifiers would do if a document ever makes this slow.
+- **Checked in headless Chromium,** on four synthetic documents of 81 nestings each: 6 of 324 nestings were wrong before, none after. This was done on the first form of the fix and not repeated on the second. The page is not in `measurements/`.
+- **Two links are not the test for the warning.** A member with one link is wrong too when another modifier varies what it refers to.
+- **A composite is given whole, so a modifier that repeats a member at its default changes it too.** Take a blue border that is red under dark, and that compact gives as blue and 3px. Dark and compact together should be blue, and the stylesheet says red. No block can say it, so the warning does.
+- **A declaration in a part beats every re-pointing of the same property.** So a letter spacing brought by a part's text style goes through the rest's own token where there is one. Otherwise `hover.letterSpacing` and `pressed.letterSpacing` were lost.
+- **The map of re-pointed tokens is not reset in `Once`.** `Once` runs for every stylesheet, and the map is slow to build. A stylesheet without `@toghen mixins` therefore reads by the mixins written last.
+- **A font family's name that was escaped by hand** in the token file is now written with its backslash. The plain name is the one to write.
+- **The output of the example and of `@toghen/ui`'s stylesheet did not change,** in any setting compared.
+
+**Noticed, not fixed:**
+
+- **A part's text style that leaves out a member the rest has** keeps the rest's value. A rest with a letter spacing and a part's style without one still shows the spacing. Whether the part should reset it needs a ruling.
+- **A token whose reference changes while its value stays the same** is left out of the context's block under `references: 'var'` without a chain. With `line` as `{ink}`, and a dark context that sets `ink` to `#eeeeee` and `line` to the old `#111111`, the dark block holds only `--ink`, and `--line` follows it. It needs a ruling.
+- **A reference inside a longer family name** (`{font.one} Display`) can give a family that is not valid CSS.
+- **A member restored to its default by a second modifier,** under `bind: 'chain'` with `references: 'resolve'`, gets no warning. Under `'var'` it does.
+
 ## Open questions
 
 - *Moot since 13 October 2026.* **A single read in a state's scope, through a reference.** It now holds for a pin to a state too. A block in a
