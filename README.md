@@ -59,6 +59,7 @@ The plugin reads a design system from `@toghen/lib`. Building one from a resolve
 - **[guide.md](https://codeberg.org/Toghen/postcss/src/branch/main/guide.md)**: setup, the directives as tasks, build integration
 - **[reference.md](https://codeberg.org/Toghen/postcss/src/branch/main/reference.md)**: options, directive syntax, messages
 - **[model.md](https://codeberg.org/Toghen/lib/src/branch/main/model.md)**: modifiers, components, parts and the glossary
+- **[specs.md](https://codeberg.org/Toghen/postcss/src/branch/main/specs.md)**: how the plugin works and why, for a change to it; the rules are in the [constitution](https://codeberg.org/Toghen/postcss/src/branch/main/.specify/memory/constitution.md)
 
 ## License
 
