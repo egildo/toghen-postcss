@@ -456,7 +456,7 @@ No CSS serialisation for a value of shape <keys>. Composite types the core resol
 
 | Message | Cause | Fix |
 |---|---|---|
-| `Cannot read "<path>": contexts, mixins and declare take no form; the composites option says how a composite is declared.` | A form follows the path of a directive, `@toghen spellings` included. | Remove the form. Choose a composite's spelling with `composites`. |
+| `Cannot read "<path>": contexts, mixins, spellings and declare take no form; the composites option says how a composite is declared.` | A form follows the path of a directive. | Remove the form. Choose a composite's spelling with `composites`. |
 
 ### Messages for contexts
 

@@ -674,12 +674,12 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     }
   }
 
-  /** A path with no form after it: `contexts`, `mixins` and `declare` take none. */
+  /** A path with no form after it: `contexts`, `mixins`, `spellings` and `declare` take none. */
   function noForm(written: string): string {
     const { path, form } = splitForm(written);
     if (form)
       throw new BaseError(
-        `Cannot read "${path}": contexts, mixins and declare take no form; the composites option says how a composite is declared.`,
+        `Cannot read "${path}": contexts, mixins, spellings and declare take no form; the composites option says how a composite is declared.`,
       );
     return path;
   }

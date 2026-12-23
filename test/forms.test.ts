@@ -50,10 +50,15 @@ describe('the forms that retired', () => {
     await assert.rejects(run('.a { x: t(ds.card.pad as rem); }'), /"as rem" is retired or unknown/);
   });
 
-  it('refuses a form on contexts, mixins and declare', async () => {
-    for (const input of ['@toghen contexts ds as value;', '@toghen mixins ds as value;', '.a { @toghen declare ds.card as value; }']) {
+  it('refuses a form on contexts, mixins, spellings and declare', async () => {
+    for (const input of [
+      '@toghen contexts ds as value;',
+      '@toghen mixins ds as value;',
+      '@toghen spellings ds as value;',
+      '.a { @toghen declare ds.card as value; }',
+    ]) {
       const out = await warned(input);
-      assert.match(out.warnings[0], /take no form/, input);
+      assert.match(out.warnings[0], /contexts, mixins, spellings and declare take no form/, input);
     }
   });
 });
