@@ -422,7 +422,7 @@ export interface ToghenPluginOptions {
  * function name can start, never after a letter, a digit, `-` or `_`, so `inset(`,
  * `rect(`, `repeat(` and `format(` are left alone. `toghen(` follows the same boundary.
  * A string and an unquoted `url()` are matched first, whole, so a `t(` inside one is text:
- * `url("img/t(1).png")` is no call.
+ * `url("img/t(1).png")` is no call. An empty path or mode is matched too, so that it is reported.
  *
  * Capture groups:
  *   1 — a string or an unquoted `url()`, left as it is
@@ -430,7 +430,7 @@ export interface ToghenPluginOptions {
  *   3 — mode        (e.g. `dark`, optional)
  */
 const TOGHEN_RE =
-  /("(?:[^"\\]|\\[\s\S])*"?|'(?:[^'\\]|\\[\s\S])*'?|(?<![\w-])[uU][rR][lL]\((?!\s*["'])[^)]*\)?)|(?<![\w-])(?:toghen|t)\(\s*([^,)]+?)(?:\s*,\s*([^)]+?))?\s*\)/g;
+  /("(?:[^"\\]|\\[\s\S])*"?|'(?:[^'\\]|\\[\s\S])*'?|(?<![\w-])[uU][rR][lL]\((?!\s*["'])[^)]*\)?)|(?<![\w-])(?:toghen|t)\(([^,)]*)(?:,([^)]*))?\)/g;
 const MIXINS_DIRECTIVE = /^(?:mixins|spellings)(?:\s|$)/;
 const RETIRED_SELECTOR = /:(?:toghen|t)\(/;
 const HAS_CALL = /(?<![\w-])(?:toghen|t)\(/;
