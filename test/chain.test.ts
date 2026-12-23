@@ -533,6 +533,44 @@ describe("bind: 'chain' — text styles and members", () => {
     assert.deepEqual((await run('@toghen contexts ds;', d, CHAIN)).warnings, [said('ds.card.border', 'color')]);
   });
 
+  it("warns under references: 'resolve' too, where the block of the modifier that gives the default back does not write it", async () => {
+    const RESOLVE = { references: 'resolve', bind: 'chain' } as const;
+    const d = world(
+      { body: text(), card: { border: border(BLUE) } },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { body: text({ fontWeight: 300 }), card: { border: border(RED) } } }),
+        density: modifier('density', 'cosy', {
+          cosy: null,
+          compact: { body: text({ fontSize: px(10) }), card: { border: border(BLUE, 3) } },
+        }),
+      },
+    );
+    const out = await run('@toghen contexts ds;', d, { ...RESOLVE, onUnresolved: 'throw' });
+    const compact = block(out.css, "[data-density='compact']");
+    assert.ok(!compact.some((w) => /--body-font-weight|--card-border-color/.test(w)), out.css);
+    assert.deepEqual(out.warnings, [said('ds.body', 'fontWeight'), said('ds.card.border', 'color')]);
+
+    // a style that compact gives again whole: as a shorthand, only dark's block writes it
+    const again = world(
+      { body: text() },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { body: text({ fontWeight: 300 }) } }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { body: text() } }),
+      },
+    );
+    assert.deepEqual((await run('@toghen contexts ds;', again, { ...RESOLVE, typography: 'font' })).warnings, [said('ds.body', '$value')]);
+
+    // one modifier for each member: every value is right, and there is nothing to say
+    const apart = world(
+      { card: { border: border('{t}') }, t: color(BLUE), w: { $type: 'dimension', $value: px(1) }, line: border(BLUE) },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { t: { $value: RED } } }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { w: { $value: px(3) }, line: border(BLUE, 3) } }),
+      },
+    );
+    assert.deepEqual((await run('@toghen contexts ds;', apart, RESOLVE)).warnings, []);
+  });
+
   it('counts for a member only the modifiers that change that member', async () => {
     // theme gives another style, and density changes the size of both: each member of `body` has one modifier
     const styles = world(

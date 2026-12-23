@@ -794,13 +794,15 @@ With `bind: 'chain'`, the token's property is composed from one link property pe
 - `initial` says that a context defines no value, so a light element inside a dark one does not inherit the dark value.
 - The chain's behaviour in nested elements is checked in browsers. See [the measurements](./measurements/RESULTS.md).
 
-Only a token's own property is chained. A text style, or the property of a member such as `--card-border-color`, is not. Where two modifiers change one of these, the later block wins whole, and under `references: 'var'` the build warns:
+Only a token's own property is chained. A text style, or the property of a member such as `--card-border-color`, is not. Where two modifiers change one of these, one block wins whole, and the build warns:
 
 ```text
 Cannot chain "ds.card.border" (color): only a token's own property is chained, not a text style or a member of a composite. Modifiers: theme, density. Each block writes it whole, bound early: where two of them apply, one wins whole.
 ```
 
-Give each member that changes a token of its own, and refer to it. A border with the colour `{line.color}` and the width `{line.width}` follows the theme for one and the density for the other.
+Under `references: 'resolve'`, where the blocks of both write the property, the message is the one at the start of this section.
+
+Give each member that changes a token of its own, and refer to it under `references: 'var'`. A border with the colour `{line.color}` and the width `{line.width}` follows the theme for one and the density for the other.
 
 ## Theme a system with a map
 

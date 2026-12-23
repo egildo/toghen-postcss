@@ -1891,6 +1891,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     };
     const flagOf = (modifier: string, context: string) => `--${ident(modifier)}--${ident(context)}`;
 
+    // Whether the blocks of a modifier hold a property written as a resolved value: it changes with the others at their defaults.
+    const writes = (lookup: string, name: string) =>
+      contextsOf(name).some((context) => !sameIn(lookup, collection.modeNamed(`${name}=${context}`), modes[0]));
+
     // What is written of a token beside a chain: a text style whole (`''`), and each member. Each is asked under every
     // combination of the modifiers its token depends on, and a modifier counts for what it changes. A member whose text is
     // a reference, the same in every context, goes in the blocks of all that change its value: no block undoes another's.
@@ -1928,12 +1932,16 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           new Set(inputs.map((input, i) => JSON.stringify([{ ...input, [name]: '' }, at(values[i])]))).size >
           inputs.length / contextsOf(name).length;
         const through = new Set(written.flatMap((value) => refsIn(at(value))).flatMap(dependsOf));
-        // Another reference to the same value counts only where the modifier changes what it refers to.
-        const by = on.filter((name) => changes(name, resolved) || (chain !== undefined && through.has(name) && changes(name, written)));
+        // Another reference to the same value counts only where it is written, and the modifier changes what it refers to.
+        const by = on.filter(
+          (name) => changes(name, resolved) || (references === 'var' && chain !== undefined && through.has(name) && changes(name, written)),
+        );
         if (by.length === 0) continue;
-        const steady = new Set(written.map((value) => JSON.stringify(at(value)))).size === 1;
+        const steady = references === 'var' && new Set(written.map((value) => JSON.stringify(at(value)))).size === 1;
         if (member === '' ? !steady : steady || by.length === 1) depends.set(member ? `${lookup}.${member}` : lookup, by);
         if (steady || by.length === 1) continue;
+        // Under 'resolve' the two-modifier warning says it, unless the blocks of one leave it out: a value given back as it is by default.
+        if (references === 'resolve' && by.every((name) => writes(member ? `${lookup}.${member}` : lookup, name))) continue;
         said.push(member || '$value');
         for (const m of by) reach.add(m);
       }
@@ -1960,7 +1968,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       const isBlock = BLOCK_TYPES.has(type ?? '');
       const unfactored = about.nonFactorable.find((n) => n.property === '$value');
       // A text style, and a member with a property of its own, is never a chain (a token that cannot be chained gets its note below).
-      if (references === 'var' && (isBlock || !unfactored)) looseIn(lookup, about.chains.$value, isBlock && typography === 'font', on);
+      if (isBlock || !unfactored) looseIn(lookup, about.chains.$value, isBlock && typography === 'font', on);
       if (isBlock) continue;
 
       if (unfactored) {

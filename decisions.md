@@ -905,6 +905,7 @@ Lib now computes every value it can, so any `oklch()` string or `color-mix(in ok
 
 - **A member that is a reference, under `bind: 'chain'`.** A member property asked for its modifiers by its own path, which the plan of the chains did not know. So `--card-border-color: var(--t)` was missing from the block of a modifier that `t` depends on only through a reference. Now a member whose text is one `var()` in every context is written in the blocks of every modifier that changes the member's value.
 - **A text style or a member that no chain can combine.** Under `references: 'var'` it was bound early without a word. Now a warning names the members and the modifiers. It is always a warning.
+- **The same under `references: 'resolve'`,** where one modifier gives a member or a text style back as it is by default. Its block does not write the property, so the two-modifier warning did not see it. Now the same warning is given.
 - **A member of a part's text style with no twin at rest.** A letter spacing that only the part's style has was written nowhere. Under `typography: 'block'` a part's style with nothing at rest was refused whole. Now the part sets the property of each such member, unless the group has a token of its own for that property, such as `letterSpacing` beside `font`. Then the part re-points that token.
 - **An at-rule spelling with a line break in it, or no space after its name.** A context spelled so lost its at-rule, so its values applied always. A part spelled so stopped the build with a bare PostCSS error. One pattern now splits a spelling in the four places that do it.
 - **What follows the first comma of `@toghen declare`.** A second comma or a second `from` was thrown away. Now lib refuses it, as it does in a read.
@@ -934,7 +935,6 @@ Lib now computes every value it can, so any `oklch()` string or `color-mix(in ok
 - **A part's text style that leaves out a member the rest has** keeps the rest's value. A rest with a letter spacing and a part's style without one still shows the spacing. Whether the part should reset it needs a ruling.
 - **A token whose reference changes while its value stays the same** is left out of the context's block under `references: 'var'` without a chain. With `line` as `{ink}`, and a dark context that sets `ink` to `#eeeeee` and `line` to the old `#111111`, the dark block holds only `--ink`, and `--line` follows it. It needs a ruling.
 - **A reference inside a longer family name** (`{font.one} Display`) can give a family that is not valid CSS.
-- **A member restored to its default by a second modifier,** under `bind: 'chain'` with `references: 'resolve'`, gets no warning. Under `'var'` it does.
 
 ## Open questions
 
