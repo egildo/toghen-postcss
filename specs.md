@@ -25,7 +25,7 @@ Standard PostCSS plugin pattern:
 export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
   return {
     postcssPlugin: '@toghen/postcss',
-    Once(root, { result }) { /* the retired options, reported once per stylesheet */ },
+    Once(root, { result }) { /* the retired options, reported once per stylesheet; then @toghen mixins and spellings, written */ },
     Rule(rule, { result }) { /* a retired selector: reported, and left as written */ },
     Declaration(decl, { result }) { /* toghen(path[ as value][, mode]) and t(…) in a value */ },
     AtRule: {
@@ -614,7 +614,8 @@ DesignSystem
    --when- mixins of the contexts
 6. A failure goes through onUnresolved. On warn and ignore the at-rule stays in the output
 7. Any other @toghen at-rule is reported with the sentence for its replacement, and stays where it is
-8. Once reports the retired options; Rule reports a retired selector and leaves it as written
+8. Once reports the retired options, then writes @toghen mixins and @toghen spellings; Rule reports a
+   retired selector and leaves it as written
 ```
 
 ---
