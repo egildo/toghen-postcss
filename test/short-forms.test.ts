@@ -112,6 +112,10 @@ describe('t() is toghen()', () => {
       assert.equal(out.warnings.length, 1, call);
     }
     await assert.rejects(run('@media (min-width: t()) { a { margin: 0 } }'), /Cannot read "t\(\)" in "@media/);
+    // the message says what is wrong, not that a path nobody wrote is invalid
+    assert.deepEqual((await run('a { margin: t() }', { onUnresolved: 'warn' })).warnings, [
+      '[@toghen/postcss] Cannot resolve token "": the path is empty.',
+    ]);
   });
 
   it('fails like toghen() does, and leaves the call as written', async () => {

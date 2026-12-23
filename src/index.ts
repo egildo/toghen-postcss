@@ -724,6 +724,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       let shown = path;
       try {
         const split = splitForm(path);
+        if (split.path === '') throw new PathNotFoundError('the path is empty.');
         path = inCollection(split.path);
         // A leading dot is reported as written, not as `ds..x`.
         shown = split.path.startsWith('.') ? split.path : path;
