@@ -245,14 +245,15 @@ const CSS_IDENTIFIER = /^-?(?:[_a-zA-Z]|[^\x00-\x7f])(?:[\w-]|[^\x00-\x7f])*$/;
 /**
  * One family name as CSS. Bare: a `var()`, a generic family, and a single
  * identifier that is no reserved keyword. Everything else is quoted (a name with a
- * space, a digit first, punctuation, a keyword as a whole), with a double quote
- * inside it escaped. Every place that spells a family goes through here.
+ * space, a digit first, punctuation, a keyword as a whole), with a backslash, a
+ * double quote and a line break inside it escaped. Every place that spells a family
+ * goes through here.
  */
 function familyName(name: string): string {
   const lower = name.toLowerCase();
   if (name.startsWith('var(') || GENERIC_FAMILIES.has(lower)) return name;
   if (CSS_IDENTIFIER.test(name) && !RESERVED_FAMILY_NAMES.has(lower)) return name;
-  return `"${name.replace(/"/g, '\\"')}"`;
+  return `"${name.replace(/["\\]/g, '\\$&').replace(/[\n\r\f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
 }
 
 /** A font-family value as a comma-joined list of {@link familyName}s; a whole `var()` is left alone. */

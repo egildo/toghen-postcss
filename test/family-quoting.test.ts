@@ -42,6 +42,7 @@ const doc: ResolverDocument = {
             },
             odd: { $value: ['3Dumb', 'Dot.Name', 'Say "Hi"', 'Zeta'] },
             keywords: { $value: ['inherit', 'initial', 'unset', 'revert', 'revert-layer', 'default', 'Zeta'] },
+            escapes: { $value: ['Alpha Beta\\', 'Say \\"Hi\\"', 'Alpha\nBeta', 'Alpha\r\fBeta', 'serif'] },
             alias: { $value: '{font.spaced}' },
           },
           text: {
@@ -86,6 +87,16 @@ describe('a family name is quoted when it has a space', () => {
 
   it('quotes a name that is not an identifier, and escapes a double quote in it', async () => {
     assert.equal(await fontFamily('ds.font.odd'), 'var(--font-odd, "3Dumb", "Dot.Name", "Say \\"Hi\\"", Zeta)');
+  });
+
+  it('escapes a backslash and a line break, which a CSS string cannot hold as they are', async () => {
+    const css = await run(':root { @toghen declare ds.font.escapes; }');
+    // The written text: PostCSS reads a raw line break in a string back without a word, and a browser drops the declaration.
+    assert.equal(
+      css,
+      String.raw`:root { --font-escapes: "Alpha Beta\\", "Say \\\"Hi\\\"", "Alpha\a Beta", "Alpha\d \c Beta", serif; }`,
+    );
+    assert.equal(postcss.parse(css).toString(), css);
   });
 
   it('quotes a reserved keyword taken as a whole name', async () => {
