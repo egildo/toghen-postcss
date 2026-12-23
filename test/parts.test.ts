@@ -286,6 +286,49 @@ describe("a part's mixin", () => {
     );
   });
 
+  it('sets the property of each member of its text style that has no twin at rest, in either typography setting', async () => {
+    const font = (more: object = {}) => ({
+      $type: 'typography',
+      $value: { fontFamily: ['Inter', 'sans-serif'], fontSize: rem(1), fontWeight: 400, lineHeight: 1.5, ...more },
+    });
+    const spaced = font({ letterSpacing: { value: 2, unit: 'px' } });
+    const unwritten = { ...spaced, $extensions: { 'com.toghen': { css: { write: false } } } };
+    const extra = {
+      // the rest has a text style with no letter spacing; a child group's token belongs to the child group's own mixin
+      tag: { font: font(), label: { font: font() }, hover: { font: spaced, label: { font: spaced } }, pressed: { font: unwritten } },
+      // no text style at rest: its rest comes from elsewhere
+      chip: { hover: { font: spaced }, pressed: { font: unwritten } },
+    };
+    const members = (read: (member: string, value: string) => string) =>
+      [read('font-family', 'Inter, sans-serif'), read('font-size', '1rem'), read('font-weight', '400'), read('line-height', '1.5')].join(
+        '; ',
+      );
+    const repointed = (at: string, of: string) => members((m, value) => `--_ui-${at}-${m}: var(--ui-${of}-${m}, ${value})`);
+
+    const block = await toghen('@toghen mixins;', { onUnresolved: 'throw' }, doc(defaultButton(), extra));
+    assert.equal(
+      body(block.css, '--ui-tag-hover'),
+      `${repointed('tag-font', 'tag-hover-font')}; letter-spacing: var(--ui-tag-hover-font-letter-spacing, 2px); ${repointed('tag-label-font', 'tag-hover-label-font')}`,
+    );
+    assert.equal(body(block.css, '--ui-tag-pressed'), repointed('tag-font', 'tag-pressed-font'));
+    assert.equal(
+      body(block.css, '--ui-chip-hover'),
+      `${members((m, value) => `${m}: var(--ui-chip-hover-font-${m}, ${value})`)}; letter-spacing: var(--ui-chip-hover-font-letter-spacing, 2px)`,
+    );
+    assert.equal(body(block.css, '--ui-chip-pressed'), undefined);
+
+    const short = await toghen('@toghen mixins;', { onUnresolved: 'throw', typography: 'font' }, doc(defaultButton(), extra));
+    const style = '400 1rem/1.5 Inter, sans-serif';
+    assert.equal(
+      body(short.css, '--ui-tag-hover'),
+      `--_ui-tag-font: var(--ui-tag-hover-font, ${style}); letter-spacing: var(--ui-tag-hover-font-letter-spacing, 2px); --_ui-tag-label-font: var(--ui-tag-hover-label-font, ${style})`,
+    );
+    assert.equal(
+      body(short.css, '--ui-chip-hover'),
+      `font: var(--ui-chip-hover-font, ${style}); letter-spacing: var(--ui-chip-hover-font-letter-spacing, 2px)`,
+    );
+  });
+
   it('writes mixins in document order, a part after the group it belongs to', async () => {
     const out = await toghen('@toghen mixins;');
     const all = names(out.css);

@@ -1532,19 +1532,22 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     };
 
     // What a token of a part writes: it re-points its twin at rest (the path with every part segment removed), or
-    // where it has none and sits directly in the part, sets its own property. A token in a child group with no twin is that group's own.
+    // where it has none and sits directly in the part, sets its own property. A text style does so member by member: one
+    // the rest's style lacks has no twin. A token in a child group with no twin is that group's own.
     const pointed = (t: string, twin: string, twinExists: boolean, part: string): ChildProps[] => {
       const lookup = full(t);
       const out: ChildProps[] = [];
       try {
-        if (twinExists) {
-          for (const [member, to] of twinsOf(lookup, full(twin), mode)) {
-            out.push({ prop: local(to), value: read(reading, member, undefined, undefined) });
+        const twins = twinExists ? twinsOf(lookup, full(twin), mode) : [];
+        for (const [member, to] of twins) out.push({ prop: local(to), value: read(reading, member, undefined, undefined) });
+        const prop = cssIdentifier(t.slice(part.length + 1));
+        if (t.slice(0, t.lastIndexOf('.')) === part && isProperty(prop) && !unwritten(lookup, mode)) {
+          const isTypography = system.resolveToken(lookup, mode)?.$type === 'typography';
+          const entries: Entry[] = isTypography ? typographyEntries(lookup, mode) : [{ prop, lookup }];
+          for (const e of entries) {
+            if (!twins.some(([member]) => member === e.lookup))
+              out.push({ prop: e.prop, value: read(reading, e.lookup, undefined, undefined, e) });
           }
-        } else if (t.slice(0, t.lastIndexOf('.')) === part) {
-          const prop = cssIdentifier(t.slice(part.length + 1));
-          if (isProperty(prop) && !unwritten(lookup, mode))
-            out.push({ prop, value: read(reading, lookup, undefined, undefined, { prop, lookup }) });
         }
       } catch (err) {
         // A token that cannot be written here is reported and left out, as in a group.
