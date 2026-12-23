@@ -939,6 +939,7 @@ Lib now computes every value it can, so any `oklch()` string or `color-mix(in ok
 - **A part's text style that leaves out a member the rest has** keeps the rest's value. A rest with a letter spacing and a part's style without one still shows the spacing. Whether the part should reset it needs a ruling.
 - **A token whose reference changes while its value stays the same** is left out of the context's block under `references: 'var'` without a chain. With `line` as `{ink}`, and a dark context that sets `ink` to `#eeeeee` and `line` to the old `#111111`, the dark block holds only `--ink`, and `--line` follows it. It needs a ruling.
 - **A reference inside a longer family name** (`{font.one} Display`) can give a family that is not valid CSS.
+- **A token that a second modifier gives back as it is by default, without `bind`.** Dark makes `t` red, compact gives it again as it is by default, and only dark's block writes it. Where both apply it stays red, and nothing is said, under either setting of `references`. With `bind: 'chain'` it is right.
 
 ## Open questions
 
