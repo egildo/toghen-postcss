@@ -6,7 +6,7 @@ The output blocks are golden files from [test/example-output](./test/example-out
 
 ## 1. Load the start document
 
-Copy the files of [the running example](https://codeberg.org/Toghen/lib/src/branch/main/example/) into `tokens/`. The tutorial starts from [tutorial/start.resolver.json](https://codeberg.org/Toghen/lib/src/branch/main/example/tutorial/start.resolver.json): a button with no parts, and a vocabulary with no axes. Load it as the example test does.
+Copy the files of [the running example](https://codeberg.org/Toghen/lib/src/branch/main/example/) into `tokens/`. Once step 2 has installed `@toghen/lib`, they are also in `node_modules/@toghen/lib/example/`. The tutorial starts from [tutorial/start.resolver.json](https://codeberg.org/Toghen/lib/src/branch/main/example/tutorial/start.resolver.json): a button with no parts, and a vocabulary with no axes. Load it as the example test does.
 
 ```js
 // tokens/system.js

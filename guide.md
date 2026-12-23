@@ -53,7 +53,7 @@ export default {
 };
 ```
 
-With postcss-cli, run `postcss styles/input.css -o dist/output.css`. In Vite, the same two plugins go under `css.postcss.plugins`. A webpack `postcss-loader` takes them under `postcssOptions.plugins`. Run from code, the order is the same:
+With `postcss-cli` installed, run `pnpm exec postcss styles/input.css -o dist/output.css`. In Vite, the same two plugins go under `css.postcss.plugins`. A webpack `postcss-loader` takes them under `postcssOptions.plugins`. Run from code, the order is the same:
 
 ```ts
 import postcss from 'postcss';
