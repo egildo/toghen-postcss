@@ -15,6 +15,7 @@ import {
   literalText,
   referencePath,
   cssLinkName,
+  type Chain,
   type Collection,
   type ModeModifier,
   type Step,
@@ -1870,31 +1871,51 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     };
     const flagOf = (modifier: string, context: string) => `--${ident(modifier)}--${ident(context)}`;
 
-    // What is written of a token beside a chain: a text style whole, and each member. A member whose text is a reference,
-    // the same in every context, goes in the blocks of every modifier its token depends on, as the token does: no block
-    // undoes another's. One whose text changes stays in the blocks where its value does, and is said when a second
-    // modifier reaches it, by changing the text or through a reference in it.
-    const looseIn = (lookup: string, whole: boolean, on: string[]) => {
-      const refs = modes.flatMap((mode) => (system.resolveToken(lookup, mode) ? system.referencesOf(lookup, mode) : []));
+    // What is written of a token beside a chain: a text style whole (`''`), and each member. Each is asked under every
+    // combination of the modifiers its token depends on, and a modifier counts for what it changes. A member whose text is
+    // a reference, the same in every context, goes in the blocks of all that change its value: no block undoes another's.
+    // One whose text changes stays in the blocks where its value does, and a text style goes in those of the modifiers
+    // that change it; either is said when they are more than one.
+    // ponytail: the combinations multiply with the modifiers one token depends on; pairs of modifiers would do for many.
+    const looseIn = (lookup: string, chain: Chain | undefined, whole: boolean, on: string[]) => {
+      const members = [...(whole ? [''] : []), ...new Set(modes.flatMap((mode) => declaredMembers(lookup, mode)))];
+      if (members.length === 0 || on.length === 0) return;
+      const ref = referencePath(lookup);
+      const inputs = on.reduce<Record<string, string>[]>(
+        (all, name) => all.flatMap((input) => contextsOf(name).map((context) => ({ ...input, [name]: context }))),
+        [{}],
+      );
+      const resolved = inputs.map((input) => {
+        try {
+          return resolver.valueAt(ref, input);
+        } catch {
+          return undefined; // no value there
+        }
+      });
+      const written = chain
+        ? inputs.map((input) => {
+            const step = chain.links.map((link) => link.steps[input[link.modifier]]).find((s) => !('fallThrough' in s));
+            return step ? 'value' in step && step.value : chain.base;
+          })
+        : modes.map((mode) => collection.getToken(ref, mode)?.$value);
       const said: string[] = [];
       const reach = new Set<string>();
-      for (const member of [...(whole ? [''] : []), ...new Set(modes.flatMap((mode) => declaredMembers(lookup, mode)))]) {
-        const at = member === '' ? lookup : `${lookup}.${member}`;
-        const texts = new Map(modes.map((mode) => [mode, textIn(at, mode)]));
-        const [first, ...others] = new Set(texts.values());
-        if (others.length === 0) {
-          if (member !== '' && first?.includes('var(')) depends.set(at, on);
-          continue;
-        }
-        const through = refs
-          .filter((r) => member === '' || r.at === '' || r.at === member || r.at.startsWith(`${member}.`))
-          .flatMap((r) => dependsOf(r.to.slice(collection.name.length + 1)));
-        const by = modifiers.filter(
-          (m) => through.includes(m.name) || new Set(m.contexts.map((c) => texts.get(collection.modeNamed(`${m.name}=${c}`)))).size > 1,
-        );
-        if (by.length < 2) continue;
+      for (const member of members) {
+        const at = (value: any) =>
+          value === null || typeof value !== 'object' ? value : member ? value[member] : [...FONT_MEMBERS].map((m) => value[m]);
+        // Whether the values differ between two contexts of a modifier, those of the others being the same.
+        const changes = (name: string, values: unknown[]) =>
+          new Set(inputs.map((input, i) => JSON.stringify([{ ...input, [name]: '' }, at(values[i])]))).size >
+          inputs.length / contextsOf(name).length;
+        const through = new Set(written.flatMap((value) => refsIn(at(value))).flatMap(dependsOf));
+        // Another reference to the same value counts only where the modifier changes what it refers to.
+        const by = on.filter((name) => changes(name, resolved) || (chain !== undefined && through.has(name) && changes(name, written)));
+        if (by.length === 0) continue;
+        const steady = new Set(written.map((value) => JSON.stringify(at(value)))).size === 1;
+        if (member === '' ? !steady : steady || by.length === 1) depends.set(member ? `${lookup}.${member}` : lookup, by);
+        if (steady || by.length === 1) continue;
         said.push(member || '$value');
-        for (const m of by) reach.add(m.name);
+        for (const m of by) reach.add(m);
       }
       if (said.length > 0)
         notes.push(
@@ -1919,7 +1940,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       const isBlock = BLOCK_TYPES.has(type ?? '');
       const unfactored = about.nonFactorable.find((n) => n.property === '$value');
       // A text style, and a member with a property of its own, is never a chain (a token that cannot be chained gets its note below).
-      if (references === 'var' && (isBlock || !unfactored)) looseIn(lookup, isBlock && typography === 'font', on);
+      if (references === 'var' && (isBlock || !unfactored)) looseIn(lookup, about.chains.$value, isBlock && typography === 'font', on);
       if (isBlock) continue;
 
       if (unfactored) {
@@ -2069,15 +2090,6 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         return written;
       },
     };
-  }
-
-  /** What {@link write} gives a path with its references kept, or `undefined` where it has no value or no CSS form. */
-  function textIn(path: string, mode: string): string | undefined {
-    try {
-      return write(path, mode, true);
-    } catch {
-      return undefined;
-    }
   }
 
   /** Whether a token writes the same resolved CSS in two modes. Anything that fails to compare is a difference. */
@@ -2238,7 +2250,7 @@ interface ChainPlan {
   lookups: string[];
   /** Tokens written as without the option, with a warning. */
   early: Set<string>;
-  /** The modifiers a token, or a member that is one reference in every context, depends on; `undefined` when the plan has nothing to say about it. */
+  /** The modifiers whose blocks carry a token, or a member they change that is one reference in every context; `undefined` when the plan has nothing to say about it. */
   dependsOn(lookup: string): string[] | undefined;
   /** A chained token's declarations in the defaults (no modifier) or in a context's block; `undefined` for any other token. */
   write(lookup: string, modifier?: string, context?: string): Written[] | undefined;

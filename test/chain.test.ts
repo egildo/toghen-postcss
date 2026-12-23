@@ -431,7 +431,7 @@ describe("bind: 'chain' — text styles and members", () => {
   /** The declarations of the block under a selector. */
   const block = (css: string, selector: string) => css.split(`${selector} { `)[1].split(' }')[0].split('; ');
 
-  it('writes a member that is a reference in the blocks of every modifier its token depends on', async () => {
+  it('writes a member that is a reference in the blocks of every modifier that changes it', async () => {
     // `t` and `lead` are references under scheme=dark, to tokens that contrast varies: at the defaults, contrast changes neither
     const d = world(
       {
@@ -519,6 +519,67 @@ describe("bind: 'chain' — text styles and members", () => {
     );
     assert.deepEqual((await run('@toghen contexts ds;', d, CHAIN)).warnings, [said('ds.body', 'fontSize')]);
     assert.deepEqual((await run('@toghen contexts ds;', d, { ...CHAIN, typography: 'font' })).warnings, [said('ds.body', '$value')]);
+  });
+
+  it('warns of a member that a later modifier gives again as it is by default, since a composite is given whole', async () => {
+    const d = world(
+      { card: { border: border(BLUE) } },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { card: { border: border(RED) } } }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { card: { border: border(BLUE, 3) } } }),
+      },
+    );
+    // under dark and compact the resolver says blue, and only the dark block writes the colour; the width is compact's alone
+    assert.deepEqual((await run('@toghen contexts ds;', d, CHAIN)).warnings, [said('ds.card.border', 'color')]);
+  });
+
+  it('counts for a member only the modifiers that change that member', async () => {
+    // theme gives another style, and density changes the size of both: each member of `body` has one modifier
+    const styles = world(
+      { type: { a: text(), b: text({ fontWeight: 700 }) }, body: { $type: 'typography', $value: '{type.a}' } },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { body: { $value: '{type.b}' } } }),
+        density: modifier('density', 'cosy', {
+          cosy: null,
+          compact: { type: { a: text({ fontSize: px(10) }), b: text({ fontSize: px(10), fontWeight: 700 }) } },
+        }),
+      },
+    );
+    assert.deepEqual((await run('@toghen contexts ds;', styles, CHAIN)).warnings, []);
+
+    // the colour is a reference that theme alone changes, so density's blocks do not write it, nor theme's the width
+    const line = world(
+      {
+        t: color(RED),
+        w: { $type: 'dimension', $value: px(1) },
+        card: { border: { $type: 'border', $value: { width: '{w}', style: 'solid', color: '{t}' } } },
+      },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { t: { $value: BLUE } } }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { w: { $value: px(2) } } }),
+      },
+    );
+    const out = await run('@toghen contexts ds;', line, CHAIN);
+    const compact = block(out.css, "[data-density='compact']");
+    assert.ok(compact.includes('--card-border-width: var(--w)') && !compact.some((w) => w.startsWith('--card-border-color')), out.css);
+    const dark = block(out.css, "[data-theme='dark']");
+    assert.ok(dark.includes('--card-border-color: var(--t)') && !dark.some((w) => w.startsWith('--card-border-width')), out.css);
+    assert.deepEqual(out.warnings, []);
+  });
+
+  it('writes a text style in the blocks of the modifiers that change its shorthand, not of one that changes its letter spacing', async () => {
+    const d = world(
+      { gap: { $type: 'dimension', $value: px(1) }, body: text({ letterSpacing: '{gap}' }) },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { body: text({ letterSpacing: '{gap}', fontWeight: 700 }) } }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { gap: { $value: px(2) } } }),
+      },
+    );
+    const out = await run('@toghen contexts ds;', d, { ...CHAIN, typography: 'font' });
+    // on one element with dark and compact, a `--body` in compact's block would undo dark's
+    const compact = block(out.css, "[data-density='compact']");
+    assert.ok(compact.includes('--body-letter-spacing: var(--gap)') && !compact.some((w) => w.startsWith('--body:')), out.css);
+    assert.deepEqual(out.warnings, []);
   });
 });
 
