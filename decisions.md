@@ -897,7 +897,7 @@ Lib now computes every value it can, so any `oklch()` string or `color-mix(in ok
 
 ## Fixed: what the review of December 2026 found in the plugin (23 December 2026)
 
-**Status:** done, in 0.3.0. Three of the fixes report what used to pass in silence, so a build that passed under `'throw'` can now fail: an empty path or mode in a call, an empty path or more than one comma or `from` in `@toghen declare`, and mixins or spellings that arrive late.
+**Status:** done, in 0.3.0. Four of the fixes report what used to pass in silence, so a build that passed under `'throw'` can now fail: an empty path or mode in a call, an empty path or more than one comma or `from` in `@toghen declare`, a parts vocabulary that is no object, and mixins or spellings that arrive late.
 
 **Where it comes from.** A review of all the packages in December 2026. The questions it left open are in house's `.reference/plans/workspace/plan-2026-12-23-rulings.md`.
 
@@ -914,6 +914,7 @@ Lib now computes every value it can, so any `oklch()` string or `color-mix(in ok
 - **`@toghen mixins` and `@toghen spellings` that arrive late.** One that an import plugin listed after Toghen brought in stayed in the output in silence. Now it is reported, and the message says to list that plugin first.
 - **The letter case of those two at-rules.** `@Toghen mixins` is read, as the other directives are. The word after the name is still read in lower case only.
 - **A directive with no word, no path, or a word in capitals.** `@toghen;`, `@toghen declare;` and `@toghen Mixins;` were called retired, and the advice was a mixin that does not exist. Now each is told what is missing, or to write the word in lower case. `@toghen declare , theme=dark;` wrote the whole collection, and is refused for its empty path. A retired word in capitals gets that word's advice.
+- **A parts vocabulary that is not axes of values of strings,** such as `"hover": 5`. `@toghen spellings` stopped on a bare TypeError, or passed over a vocabulary that is no object. Now lib refuses it, as it does for `@toghen mixins`.
 - **A plugin run again on a changed system.** The map of what the parts re-point was kept from the first stylesheet, so mixins and reads did not agree. It is worked out again at each `@toghen mixins`.
 - **A family's name.** One name read by its index is quoted as it is in the list. A backslash and a line break are escaped.
 - **A family list that refers to another list.** It keeps the reference in its place, once. An index counts in the resolved list, so a name of the other list is written as that name.

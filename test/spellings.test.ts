@@ -114,6 +114,20 @@ describe('@toghen spellings', () => {
     assert.match(inLayer.warnings[0], /Cannot write the spellings of "ds" inside a layer/);
   });
 
+  it("refuses a vocabulary that lib refuses, with lib's sentence, and leaves the directive", async () => {
+    for (const vocabulary of [{ state: { hover: 5 } }, { state: ':hover' }, [':hover'], ':hover']) {
+      const out = await toghen('@toghen spellings;', doc(vocabulary));
+      assert.deepEqual(out.warnings, [
+        '[@toghen/postcss] Cannot write the spellings of "ds": Invalid parts vocabulary on the document root: expected an object of axes, each an object of value -> spelling string.',
+      ]);
+      assert.equal(out.css, '@toghen spellings;');
+    }
+    const group = await toghen('@toghen spellings;', doc(VOCABULARY, { checkbox: parts({ state: { pressed: 5 } }) }));
+    assert.match(group.warnings[0], /Invalid parts vocabulary on group 'ui\.checkbox'/);
+    // `false` is no vocabulary, and no mistake
+    assert.deepEqual((await toghen('@toghen spellings;', doc(VOCABULARY, { checkbox: parts(false) }))).warnings, []);
+  });
+
   it('also answers to @t, and refuses a collection that is not one', async () => {
     assert.match((await toghen('@t spellings;')).css, /^@custom-selector :--state-hover :hover;/);
     assert.match((await toghen('@toghen spellings ds.ui;')).warnings[0], /the argument is a collection/);

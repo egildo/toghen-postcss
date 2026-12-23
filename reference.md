@@ -506,7 +506,7 @@ These appear only with `bind: 'chain'`.
 | `Cannot write the spellings of "<path>" inside a rule: a name is defined at the top of a stylesheet, and a rule cannot hold a definition. Put @toghen spellings at the top of the stylesheet, outside any rule or layer.` | The directive sits in a rule. | Move it to the top level. |
 | `Cannot write the spellings of "<path>" inside a layer: the polyfills ignore a definition in a layer. Put @toghen spellings at the top of the stylesheet, outside any rule or layer.` | The directive sits in a named layer. | Move it to the top level. |
 | `Cannot write the spellings of "<path>": the argument is a collection, and may be left out when the system has one.` | A path was given where a collection name is expected. | Name the collection, or leave the argument out. |
-| `Cannot write the spellings of "<path>": <lib message>` | Lib refuses a modifier's CSS spelling, for example `The CSS selector of context 'light' of modifier 'theme': selector must be a string.` | Read the lib message. |
+| `Cannot write the spellings of "<path>": <lib message>` | Lib refuses a modifier's CSS spelling, for example `The CSS selector of context 'light' of modifier 'theme': selector must be a string.`, or a parts vocabulary: `Invalid parts vocabulary on the document root: expected an object of axes, each an object of value -> spelling string.` | Read the lib message. |
 | Error, always: `<a> and <b> are both written as @custom-selector <name>. Rename one of them, or give propertyName an injective rule.` (or `@custom-media`) | Two spellings give one name. | Rename an axis, a value, a modifier or a context. |
 
 ### Messages for declare

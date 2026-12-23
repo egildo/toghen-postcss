@@ -1803,7 +1803,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     walk('');
     for (const g of groups) {
       const declared = collection.getGroupAttribute(g, '$extensions', mode)?.['com.toghen']?.css?.parts;
-      if (!declared || typeof declared !== 'object') continue;
+      if (declared === undefined || declared === false) continue;
+      // Read as the document writes it, so lib is asked for it too: it refuses one that is not axes of values of strings.
+      collection.vocabularyAt(g, mode);
       const above = g === '' ? {} : collection.vocabularyAt(g.includes('.') ? g.slice(0, g.lastIndexOf('.')) : '', mode);
       const base = g === '' ? '-' : propertyName(`${collection.name}.${g}`);
       for (const [axis, values] of Object.entries(declared as Record<string, Record<string, string>>)) {
