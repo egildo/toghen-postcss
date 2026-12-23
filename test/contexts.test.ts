@@ -202,6 +202,19 @@ describe('@toghen contexts', () => {
     await assert.rejects(run('a { @toghen contexts ds; }', doc(DENSITY)), /inside a rule/);
   });
 
+  it('puts a block and a --when- mixin inside an at-rule spelled over two lines, or with no space after its name', async () => {
+    for (const [atRule, written] of [
+      ['@media (min-width: 10px)\n  and (max-width: 90px)', '@media (min-width: 10px) and (max-width: 90px)'],
+      ['@media\n(min-width: 10px)', '@media (min-width: 10px)'],
+      ['@media(min-width: 10px)', '@media (min-width: 10px)'],
+    ]) {
+      const d = doc({ $extensions: { 'com.toghen': { css: { atRule } } } });
+      const { css } = await run('@toghen contexts ds.gap; @toghen mixins;', d);
+      assert.ok(css.startsWith(`:root { --gap: 8px } ${written} { :root { --gap: 4px } } @mixin`), css);
+      assert.ok(css.includes(`@mixin --when-density-compact { ${written} { @contents } }`), css);
+    }
+  });
+
   it("keeps the library's sentence for a context whose at-rule does not start with @", async () => {
     const out = await run(
       '@toghen contexts ds;',

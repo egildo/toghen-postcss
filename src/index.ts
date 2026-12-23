@@ -434,6 +434,8 @@ const TOGHEN_RE =
 const MIXINS_DIRECTIVE = /^(?:mixins|spellings)(?:\s|$)/;
 const RETIRED_SELECTOR = /:(?:toghen|t)\(/;
 const HAS_CALL = /(?<![\w-])(?:toghen|t)\(/;
+/** An at-rule spelling, split into its name and its parameters, which can run over several lines. */
+const AT_RULE = /^@([\w-]+)\s*([\s\S]*)$/;
 
 /**
  * A PostCSS plugin that writes a design system as standard CSS.
@@ -1375,7 +1377,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           nodes: commented(written, path, mode, defaults),
           raws: { between: ' ' },
         };
-        const [, name, params = ''] = /^@(\S+)\s*(.*)$/.exec(spelling.atRule ?? '') ?? [];
+        const [, name, params = ''] = AT_RULE.exec(spelling.atRule ?? '') ?? [];
         own.push(name ? { name, params, nodes: [rule] } : rule);
       }
       blocks.push(...sublayer(layerName(modifier.name), own));
@@ -1493,7 +1495,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     // with `&` keeps it inside, where it still stands for the enclosing selector; one without is the element's own state.
     const placed = (c: string, nodes: ChildProps[]): ChildProps => {
       const { spelling } = partAt(c)!;
-      const [, name, params = ''] = /^@(\S+)\s*(.*)$/.exec(spelling) ?? [];
+      const [, name, params = ''] = AT_RULE.exec(spelling) ?? [];
       if (spelling.startsWith('@')) return { name, params, nodes } as ChildProps;
       return { selector: `&:where(${spelling})`, nodes, raws: { between: ' ' } } as ChildProps;
     };
@@ -1686,7 +1688,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
                 nodes: [contents],
                 raws: { between: ' ' },
               } as ChildProps);
-        const [, name, params = ''] = /^@(\S+)\s*(.*)$/.exec(spelling.atRule ?? '') ?? [];
+        const [, name, params = ''] = AT_RULE.exec(spelling.atRule ?? '') ?? [];
         const mixinName = `--when-${ident(modifier.name)}-${ident(context)}`;
         const node = { name: 'mixin', params: mixinName, nodes: [name ? { name, params, nodes: [inner] } : inner] } as ChildProps;
         out.push(node);
@@ -1729,7 +1731,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     const omitted: ChildProps[] = [];
     const put = (name: string, at: string, spelling: string) => {
       if (spelling.startsWith('@')) {
-        const [, rule, params = ''] = /^@(\S+)\s*(.*)$/.exec(spelling) ?? [];
+        const [, rule, params = ''] = AT_RULE.exec(spelling) ?? [];
         if (rule === 'media') named.push({ kind: 'media', name, value: params, at });
         else omitted.push(comment(` ${name} is left out: ${at} is an @${rule} spelling, and @${rule} has no named form. `));
       } else if (spelling.includes('&')) {

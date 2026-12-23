@@ -128,6 +128,20 @@ describe("a group's mixin nests its parts", () => {
     );
   });
 
+  it('puts a part inside an at-rule spelled over two lines, or with no space after its name', async () => {
+    for (const [fine, written] of [
+      ['@media (pointer: fine)\n  and (hover: hover)', '@media (pointer: fine) and (hover: hover)'],
+      ['@media(pointer: fine)', '@media (pointer: fine)'],
+    ]) {
+      const button = { ...parts({ input: { fine } }), color: color('{color.paper}'), fine: { color: color('{color.ink}') } };
+      const out = await toghen('@toghen mixins;', { onUnresolved: 'throw' }, doc(button));
+      assert.equal(
+        body(out.css, '--ui-button'),
+        `--_ui-button-color: initial; color: var(--_ui-button-color, var(--ui-button-color, #ffffff)); @contents; ${written} { --_ui-button-color: var(--ui-button-fine-color, #1a1a1a) }`,
+      );
+    }
+  });
+
   it('takes the order of the parts from the vocabulary, never from the keys of the group', async () => {
     // the keys run disabled, hover; the vocabulary runs hover, pressed, disabled: the rules follow the vocabulary
     const button = {

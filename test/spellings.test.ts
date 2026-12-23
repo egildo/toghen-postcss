@@ -86,6 +86,16 @@ describe('@toghen spellings', () => {
     assert.doesNotMatch(out.css, /ui-checkbox-state-hover/);
   });
 
+  it('names a @media spelled over two lines, or with no space after its name', async () => {
+    const vocabulary = { input: { fine: '@media (pointer: fine)\n  and (hover: hover)', coarse: '@media(pointer: coarse)' } };
+    const out = await toghen('@toghen spellings;', doc(vocabulary));
+    assert.match(
+      out.css,
+      /@custom-media --input-fine \(pointer: fine\) and \(hover: hover\); @custom-media --input-coarse \(pointer: coarse\);/,
+    );
+    assert.doesNotMatch(out.css, /no named form/);
+  });
+
   it('is an error, always, when two spellings are written as one name', async () => {
     // a vocabulary axis named for a context: `--theme-dark` twice, as selectors
     const vocabulary = { theme: { dark: '.dark' } };
