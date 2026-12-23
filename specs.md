@@ -57,7 +57,7 @@ The path and the mode are trimmed where they are read, not by the pattern. Eithe
 
 Each match goes through one function, `read()`. It resolves the path, takes the context from the call or the default, and prints the value in the form the position and `as value` decide: a literal, a `var()` of the property, or, under `references: 'var'`, a `var()` of the first hop. `system.resolveValue()` is one step of it, never the whole.
 
-Four at-rules are directives: `@toghen contexts`, `@toghen mixins`, `@toghen spellings` and `@toghen declare`. Any other `@toghen` at-rule is reported with one sentence naming its replacement, and stays in place. A directive is replaced by what it writes, and every node it writes carries the directive's `source`, so a warning about it and a source map both point at the directive. What it writes is output: the plugin does not read it again.
+Four at-rules are directives: `@toghen contexts`, `@toghen mixins`, `@toghen spellings` and `@toghen declare`. Any other `@toghen` at-rule is reported with one sentence, and stays in place. The sentence names its replacement, or says what is missing: a word, or a word in lower case. A directive is replaced by what it writes, and every node it writes carries the directive's `source`, so a warning about it and a source map both point at the directive. What it writes is output: the plugin does not read it again.
 
 ### Short forms
 
@@ -606,8 +606,9 @@ DesignSystem
 1. Once reports the retired options, then writes each @toghen mixins and @toghen spellings (and @t, the
    alias). PostCSS then calls AtRule.toghen(atRule), or AtRule.t, for each directive left: contexts and
    declare are written, and a mixins or spellings that Once did not meet is reported
-2. contexts takes an optional path, mixins and spellings an optional collection; declare takes a path, an
-   optional context and `from`. A form is refused
+2. contexts takes an optional path, mixins and spellings an optional collection, and in a system of
+   several collections each needs one named; declare takes a path, an optional context and `from`. A
+   form is refused
 3. mixins and spellings are refused inside a rule or a layer. contexts is refused inside a rule, and
    writes into the layer it stands in, with an order statement in resolution order
 4. contexts writes the defaults, then one complete block per context of each modifier. A block holds
@@ -617,8 +618,8 @@ DesignSystem
 6. spellings names the values of the vocabulary, the root first, then the contexts. It writes the
    selectors, then the media, then a comment for each spelling left out
 7. A failure goes through onUnresolved. On warn and ignore the at-rule stays in the output
-8. Any other @toghen at-rule is reported with the sentence for its replacement, and stays where it is.
-   Rule reports a retired selector and leaves it as written
+8. Any other @toghen at-rule is reported with the sentence for its replacement, or for the word that is
+   missing or in capitals, and stays where it is. Rule reports a retired selector and leaves it as written
 ```
 
 ---
