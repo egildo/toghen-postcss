@@ -329,6 +329,34 @@ describe("a part's mixin", () => {
     );
   });
 
+  it("re-points the rest's own letter spacing where a part's text style brings one its style at rest lacks", async () => {
+    const font = (more: object = {}) => ({
+      $type: 'typography',
+      $value: { fontFamily: ['Inter', 'sans-serif'], fontSize: rem(1), fontWeight: 400, lineHeight: 1.5, ...more },
+    });
+    const spacing = (value: number) => ({ $type: 'dimension', $value: { value, unit: 'px' } });
+    const spaced = font({ letterSpacing: { value: 2, unit: 'px' } });
+    const extra = {
+      // the part's own token comes after its text style, as at rest, and so wins
+      tag: { font: font(), letterSpacing: spacing(1), hover: { font: spaced, letterSpacing: spacing(4) } },
+      // another part changes the token alone, and wins where both apply
+      chip: { font: font(), letterSpacing: spacing(1), hover: { font: spaced }, pressed: { letterSpacing: spacing(4) } },
+      // a named style is not applied by its group, so the token beside it is not its letter spacing
+      card: { title: font(), letterSpacing: spacing(1), hover: { title: spaced } },
+    };
+    const to = (at: string, of: string, value: string) => `--_ui-${at}-letter-spacing: var(--ui-${of}-letter-spacing, ${value})`;
+    for (const typography of ['block', 'font'] as const) {
+      const out = await toghen('@toghen mixins;', { onUnresolved: 'throw', typography }, doc(defaultButton(), extra));
+      const hover = body(out.css, '--ui-tag-hover')!;
+      assert.ok(hover.endsWith(`${to('tag', 'tag-hover-font', '2px')}; ${to('tag', 'tag-hover', '4px')}`), hover);
+      assert.ok(body(out.css, '--ui-chip-hover')!.endsWith(`; ${to('chip', 'chip-hover-font', '2px')}`), out.css);
+      assert.equal(body(out.css, '--ui-chip-pressed'), to('chip', 'chip-pressed', '4px'));
+      assert.doesNotMatch(body(out.css, '--ui-card-hover')!, /letter-spacing/);
+      // an instance nested in the part starts again from its own rest
+      assert.match(body(out.css, '--ui-chip')!, /--_ui-chip-letter-spacing: initial;/);
+    }
+  });
+
   it('writes mixins in document order, a part after the group it belongs to', async () => {
     const out = await toghen('@toghen mixins;');
     const all = names(out.css);

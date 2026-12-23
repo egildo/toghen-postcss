@@ -792,7 +792,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
 
   /**
    * What a part token re-points at rest, as [the token's lookup, the twin's custom property, the twin's lookup]: the twin of
-   * the token itself, then the twin of each member a typography token declares. The caller has asked the core that the rest is there.
+   * the token itself, then the twin of each member a typography token declares. A member the style at rest lacks has for twin
+   * the token beside it that writes the same property, such as a `letterSpacing` beside a `font`, or none.
+   * The caller has asked the core that the rest is there.
    */
   function twinsOf(lookup: string, twinLookup: string, mode: string | undefined): [string, string, string][] {
     const out: [string, string, string][] = [];
@@ -801,8 +803,14 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     if (own && twinOwn) out.push([lookup, twinOwn, twinLookup]);
     if (system.resolveToken(lookup, mode)?.$type === 'typography') {
       const twinMembers = declaredMembers(twinLookup, mode);
-      for (const member of declaredMembers(lookup, mode).filter((m) => twinMembers.includes(m))) {
-        out.push([`${lookup}.${member}`, propertyName(`${twinLookup}.${member}`), `${twinLookup}.${member}`]);
+      // Only a style that its group applies, a `font`, has its members written beside the group's other tokens.
+      const dot = twinLookup.lastIndexOf('.');
+      const beside = isProperty(cssIdentifier(twinLookup.slice(dot + 1))) ? group(twinLookup.slice(0, dot), mode) : [];
+      for (const member of declaredMembers(lookup, mode)) {
+        const twin = twinMembers.includes(member)
+          ? `${twinLookup}.${member}`
+          : beside.find((e) => e.prop === cssIdentifier(member))?.lookup;
+        if (twin) out.push([`${lookup}.${member}`, propertyName(twin), twin]);
       }
     }
     return out;
@@ -1552,7 +1560,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
 
     // What a token of a part writes: it re-points its twin at rest (the path with every part segment removed), or
     // where it has none and sits directly in the part, sets its own property. A text style does so member by member: one
-    // the rest's style lacks has no twin. A token in a child group with no twin is that group's own.
+    // the rest writes nowhere has no twin. A token in a child group with no twin is that group's own.
     const pointed = (t: string, twin: string, twinExists: boolean, part: string): ChildProps[] => {
       const lookup = full(t);
       const out: ChildProps[] = [];
