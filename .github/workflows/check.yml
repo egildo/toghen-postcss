@@ -3,6 +3,8 @@
 # Actions are pinned by commit, with the release in a comment.
 name: check
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
