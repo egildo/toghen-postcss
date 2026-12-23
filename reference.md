@@ -226,10 +226,11 @@ A failed read goes through `onUnresolved`. See [Messages for reads](#messages-fo
 ### `@toghen contexts`
 
 ```css
+@toghen contexts;
 @toghen contexts path;
 ```
 
-Placed at the top of the stylesheet, or inside a named `@layer`. Inside a rule it is refused. It writes:
+Placed at the top of the stylesheet, or inside a named `@layer`. Inside a rule it is refused. With no path it writes the whole collection, when the system has one. It writes:
 
 1. The defaults: every token under the path, under `rootSelector`. Each modifier is at its default.
 2. For each modifier, in resolution order, one block per context that has a selector or an at-rule. The block holds the tokens that modifier changes, with that context's value. The default context gets a block too, unless it shares its spelling with another context. A context block with nothing to change is left out.
