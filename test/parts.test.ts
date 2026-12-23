@@ -341,6 +341,10 @@ describe("a part's mixin", () => {
       tag: { font: font(), letterSpacing: spacing(1), hover: { font: spaced, letterSpacing: spacing(4) } },
       // another part changes the token alone, and wins where both apply
       chip: { font: font(), letterSpacing: spacing(1), hover: { font: spaced }, pressed: { letterSpacing: spacing(4) } },
+      // no text style at rest: the letter spacing alone has a twin
+      note: { letterSpacing: spacing(1), hover: { font: spaced, letterSpacing: spacing(4) } },
+      // the group at rest does not exist, so nothing does
+      link: { primary: { icon: { hover: { font: spaced } } } },
       // a named style is not applied by its group, so the token beside it is not its letter spacing
       card: { title: font(), letterSpacing: spacing(1), hover: { title: spaced } },
     };
@@ -352,6 +356,13 @@ describe("a part's mixin", () => {
       assert.ok(body(out.css, '--ui-chip-hover')!.endsWith(`; ${to('chip', 'chip-hover-font', '2px')}`), out.css);
       assert.equal(body(out.css, '--ui-chip-pressed'), to('chip', 'chip-pressed', '4px'));
       assert.doesNotMatch(body(out.css, '--ui-card-hover')!, /letter-spacing/);
+      const note = body(out.css, '--ui-note-hover')!;
+      assert.ok(note.startsWith(to('note', 'note-hover-font', '2px')) && note.endsWith(to('note', 'note-hover', '4px')), note);
+      assert.doesNotMatch(note, /(^|; )letter-spacing/);
+      assert.match(
+        body(out.css, '--ui-link-primary-icon-hover')!,
+        /; letter-spacing: var\(--ui-link-primary-icon-hover-font-letter-spacing, 2px\)$/,
+      );
       // an instance nested in the part starts again from its own rest
       assert.match(body(out.css, '--ui-chip')!, /--_ui-chip-letter-spacing: initial;/);
     }

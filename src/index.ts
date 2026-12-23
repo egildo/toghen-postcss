@@ -775,8 +775,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         const mode = collection.getDefaultMode();
         for (const path of collection.getAllPaths(mode)) {
           try {
-            const { rest, restExists, component: at } = collection.partsOf(path, mode);
-            if (at === null || !restExists) continue;
+            const { parts, rest, restExists, component: at } = collection.partsOf(path, mode);
+            if (at === null || !(restExists || path.slice(0, path.lastIndexOf('.')) === parts[parts.length - 1].at)) continue;
             const component = `${name}.${at}`;
             for (const [, to, twin] of twinsOf(`${name}.${path}`, `${name}.${rest}`, mode)) {
               const known = repoints.get(to);
@@ -795,12 +795,12 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
    * What a part token re-points at rest, as [the token's lookup, the twin's custom property, the twin's lookup]: the twin of
    * the token itself, then the twin of each member a typography token declares. A member the style at rest lacks has for twin
    * the token beside it that writes the same property, such as a `letterSpacing` beside a `font`, or none.
-   * The caller has asked the core that the rest is there.
+   * Asked only of a token that has a twin, or that sits directly in its part.
    */
   function twinsOf(lookup: string, twinLookup: string, mode: string | undefined): [string, string, string][] {
     const out: [string, string, string][] = [];
     const own = propertyOf(lookup, mode);
-    const twinOwn = propertyOf(twinLookup, mode);
+    const twinOwn = system.resolveToken(twinLookup, mode) ? propertyOf(twinLookup, mode) : undefined;
     if (own && twinOwn) out.push([lookup, twinOwn, twinLookup]);
     if (system.resolveToken(lookup, mode)?.$type === 'typography') {
       const twinMembers = declaredMembers(twinLookup, mode);
@@ -1576,10 +1576,11 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       const lookup = full(t);
       const out: ChildProps[] = [];
       try {
-        const twins = twinExists ? twinsOf(lookup, full(twin), mode) : [];
+        const direct = t.slice(0, t.lastIndexOf('.')) === part;
+        const twins = twinExists || direct ? twinsOf(lookup, full(twin), mode) : [];
         for (const [member, to] of twins) out.push({ prop: local(to), value: read(reading, member, undefined, undefined) });
         const prop = cssIdentifier(t.slice(part.length + 1));
-        if (t.slice(0, t.lastIndexOf('.')) === part && isProperty(prop) && !unwritten(lookup, mode)) {
+        if (direct && isProperty(prop) && !unwritten(lookup, mode)) {
           const isTypography = system.resolveToken(lookup, mode)?.$type === 'typography';
           const entries: Entry[] = isTypography ? typographyEntries(lookup, mode) : [{ prop, lookup }];
           for (const e of entries) {
