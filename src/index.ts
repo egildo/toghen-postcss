@@ -905,14 +905,24 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       return property ? `var(${property})` : withVars(target, mode);
     }
 
-    let value: any = overlay(owner, mode, refs);
-    for (const key of rest) value = value?.[key];
-    return value;
+    const value = overlay(owner, mode, refs);
+    // An index counts in the list as it is read: where the one written holds another list, or is one string, the name is read there.
+    if (typeAt(path, mode) === 'familyName') {
+      const [written, read] = [value, system.resolveToken(owner, mode)!.$value].map((v) => getAt(v, rest.slice(0, -1).join('.')));
+      if (!Array.isArray(written) || written.length !== (read as unknown[]).length) return system.resolveValue(path, mode);
+    }
+    return getAt(value, rest.join('.'));
   }
 
   /** A token's resolved value with each reference in it written as a `var()`. */
   function overlay(owner: string, mode: string | undefined, refs: TokenReference[]): unknown {
-    let value: unknown = structuredClone(system.resolveToken(owner, mode)!.$value);
+    const { $type, $value } = system.resolveToken(owner, mode)!;
+    let value: unknown = structuredClone($value);
+
+    // A family list is resolved with the names of each list it refers to in place: the list as authored has one place for each.
+    const family = $type === 'typography' ? 'fontFamily' : '';
+    const names = family || $type === 'fontFamily' ? getAt(rawValue(owner, mode), family) : undefined;
+    if (refs.length > 0 && Array.isArray(names)) value = setAt(value, family, names.map(literalText));
 
     for (const ref of refs.filter((r) => !r.interpolated)) {
       value = setAt(value, ref.at, `var(${propertyName(ref.to)})`);
