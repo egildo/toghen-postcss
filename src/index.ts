@@ -621,14 +621,14 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       else replace(atRule, outcome);
       return;
     }
-    if (!/^declare\s+/.test(params)) {
+    if (!/^declare(?:[\s,]|$)/.test(params)) {
       report(atRule, result, retired(atRule, params));
       return;
     }
 
     // Split at the first `from` and the first comma, the rest kept, so that lib refuses a mode with more in it.
     const [declaring, from] = params
-      .replace(/^declare\s+/, '')
+      .replace(/^declare\s*/, '')
       .split(/\s+from\s+([\s\S]*)/, 2)
       .map((s) => s.trim());
     const [written, rawMode] = declaring.split(/,([\s\S]*)/, 2).map((s) => s.trim());
@@ -637,7 +637,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     let path = written;
     let outcome: ChildProps[] | string | undefined;
     try {
-      path = inCollection(noForm(written));
+      path = noForm(written);
+      if (path === '') throw new PathNotFoundError('the path is empty.');
+      path = inCollection(path);
       outcome = declare(atRule, result, path, rawMode, from, members);
     } catch (err) {
       // A declaration that `declare` wrote has already been reported, and thrown on 'throw'.
@@ -678,10 +680,15 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     return path;
   }
 
-  /** The sentence for a `@toghen` directive that retired, or is none: it names what replaces it. */
+  /** The sentence for a `@toghen` directive that retired, or is none: it names what replaces it, or how the directive is written. */
   function retired(atRule: AtRule, params: string): string {
     const name = `@${atRule.name} ${params}`;
-    const word = /^(\w+)(?:\s|$)/.exec(params)?.[1];
+    const word = /^(\w+)(?:\s|$)/.exec(params)?.[1].toLowerCase();
+    if (params === '')
+      return `[@toghen/postcss] Cannot read "@${atRule.name}": a word must follow it: contexts, mixins, spellings or declare.`;
+    // Read in lower case, a directive does not come here.
+    if (/^(?:contexts|mixins|spellings|declare)$/.test(word ?? ''))
+      return `[@toghen/postcss] Cannot read "${name}": the word is read in lower case: write "${word}".`;
     const instead =
       word === 'base'
         ? 'write the path in full; the collection segment is optional when the system has one collection'

@@ -380,7 +380,7 @@ Forms are refused. See [Messages for forms](#messages-for-forms).
 
 Both forms give the same output. A short form is recognised only where a function name can start: never after a letter, a digit, `-` or `_`. So `inset(`, `rect(`, `repeat(` and `format(` are left alone.
 
-CSS reads the name of an at-rule in any letter case, and so does the plugin: `@Toghen mixins` is `@toghen mixins`. The word after it, `mixins`, and the function names are read as written here, in lower case.
+CSS reads the name of an at-rule in any letter case, and so does the plugin: `@Toghen mixins` is `@toghen mixins`. The word after it, `mixins`, and the function names are read as written here, in lower case. A word in capitals is [reported](#messages-shared-by-the-directives).
 
 ---
 
@@ -515,12 +515,14 @@ These appear only with `bind: 'chain'`.
 |---|---|---|
 | `Cannot declare "<path>" here: custom properties are declarations, and declarations need a rule to live in. Put @toghen declare inside a rule.` | The directive sits outside any rule. | Put it inside a rule. |
 | `Cannot declare "<path>" (mode: <mode>): it names no token.` The mode part is left out when the call names none. | The path matches no token. | Correct the path. |
-| `Cannot resolve token "<path>" (mode: <mode>): <lib message>` | The `from` mode, or the declared mode, is not built. | Build the mode, or correct its name. See [Messages for reads](#messages-for-reads). |
+| `Cannot resolve token "<path>" (mode: <mode>): <lib message>` | The `from` mode, or the declared mode, is not built, or the path is left out (`@toghen declare;`), and the message is `the path is empty.` | Build the mode, or correct its name; write the path. See [Messages for reads](#messages-for-reads). |
 
 ### Messages shared by the directives
 
 | Message | Cause | Fix |
 |---|---|---|
+| `Cannot read "@toghen": a word must follow it: contexts, mixins, spellings or declare.` | `@toghen` or `@t` stands alone. | Write the directive's word. |
+| `Cannot read "<directive>": the word is read in lower case: write "<word>".` | The word is in capitals, as in `@toghen Mixins`. | Write it in lower case. |
 | `Cannot write "<directive>": it was added to the stylesheet after the plugin had written its mixins and spellings. List the plugin that adds it, such as an import plugin, before @toghen/postcss.` | A `@toghen mixins` or `@toghen spellings` comes from a file that a plugin listed after this one imports. | List that plugin first. |
 | `"<a>" and "<b>" are both written as <prop>, and the later declaration wins. Rename one of them, or give propertyName an injective rule.` | Two paths give one property name within one directive's output. | Rename one of the tokens, or give `propertyName` an injective rule. |
 | `"<member>" is written as "<name>", which is not a CSS property mdn-data knows. It is written anyway: the data may lag CSS.` | A typography member's key is not a CSS property in the data the plugin has. | Nothing, if the property is current CSS. Otherwise rename the key. |

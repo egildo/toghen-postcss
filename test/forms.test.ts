@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { run, warned } from './fixture-composites.js';
+import { flat, run, warned } from './fixture-composites.js';
 
 const ACCENT = '#1a66e6';
 
@@ -79,6 +79,11 @@ describe('the directives that retired', () => {
     });
   }
 
+  it('finds a retired word in any letter case', async () => {
+    const out = await warned('@toghen Base ds.card;');
+    assert.match(out.warnings[0], /Cannot use "@toghen Base ds.card": it is retired: write the path in full/);
+  });
+
   it('reports nothing under onUnresolved: ignore, and still leaves it', async () => {
     const out = await run('.a { @toghen ds.button; }', { onUnresolved: 'ignore' });
     assert.match(out.css, /@toghen ds.button/);
@@ -117,4 +122,23 @@ describe('the directives that retired', () => {
     ]);
     await assert.rejects(run('.a { x: 1; }', { tokenLayer: 'tokens' } as never), /"tokenLayer" is retired/);
   });
+});
+
+describe('a directive that is not complete, or not in lower case', () => {
+  const cases: [string, string][] = [
+    ['.a { @toghen declare; }', 'Cannot resolve token "": the path is empty.'],
+    ['.a { @toghen declare, theme=dark; }', 'Cannot resolve token "" (mode: theme=dark): the path is empty.'],
+    ['@toghen;', 'Cannot read "@toghen": a word must follow it: contexts, mixins, spellings or declare.'],
+    ['.a { @t; }', 'Cannot read "@t": a word must follow it: contexts, mixins, spellings or declare.'],
+    ['@toghen Mixins;', 'Cannot read "@toghen Mixins": the word is read in lower case: write "mixins".'],
+    ['.a { @t DECLARE ds.card; }', 'Cannot read "@t DECLARE ds.card": the word is read in lower case: write "declare".'],
+  ];
+
+  for (const [input, sentence] of cases) {
+    it(`says what is wrong with ${input} and leaves it where it is`, async () => {
+      const out = await warned(input);
+      assert.deepEqual(out.warnings, [`[@toghen/postcss] ${sentence}`]);
+      assert.equal(out.css, flat(input));
+    });
+  }
 });
