@@ -1048,3 +1048,19 @@ every context with a spelling, and the parent context no longer has to be known.
 
 - **Two modifiers that both write one token as a value, under `references: 'var'` without `bind`.** The later block wins whole, also its default context's, and nothing is said. The warning for it is given under `'resolve'` only. The specs say that the combination comes out right under `'var'`, which holds for a token made of references alone.
 - **A token that no modifier changes alone, and two together do.** No block writes it and nothing is said. An example is `e` that refers to `b` in one modifier, where `b` has the value `e` had, while the other modifier changes `b`.
+
+## Found in review: false warnings of ruling 37, and two lines that hid a value (24 December 2026)
+
+**Status:** built, not released.
+
+**Fixed:**
+
+- **The warning of ruling 37 was given where nothing was wrong,** and stopped the build under `'throw'`. Under `references: 'var'` it did not see that the text left standing follows to the right value, as where compact says again the reference a token has by default. With a `light-dark()` modifier among three, it judged one side alone, which no `color-scheme` gives. Now the text is read in the combination, and the `light-dark()` modifiers are taken together. The entry before this one says that the warning named no property that was right: it did.
+- **A line written for ruling 9 or 35 could win over an earlier block.** Under `'var'`, a later block's `letter-spacing: normal`, or a token written again, replaced a value that was right before this round, in silence. The line is right for its own modifier, so it stays, and a new warning names it. It is always a warning.
+- **A group's own `letterSpacing` beside a `font`.** Where the style has a letter spacing in another context only, the mixin wrote the property twice, so a part's letter spacing was lost, or the token beside the style was. The token beside the style is read now, as before this round.
+
+**Measured in Chromium:** documents made at random, with up to three modifiers, on one element and on nested ones, before this round and after it. No warning of ruling 37 was left that named a right value. The stylesheet of `@toghen/ui` is the same byte for byte, with no warning.
+
+**Older than this round, not fixed:** both lines under *Noticed, not fixed* in the entry before this one. Version 0.3.0 gives the same CSS for them, and says nothing either.
+
+**Open:** a part's style that has a letter spacing in one context only, in a group with a `letterSpacing` beside its `font`. In the other contexts the part writes `normal`, where a part that never has one gives the group's token back.

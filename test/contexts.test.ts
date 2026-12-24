@@ -567,6 +567,62 @@ describe('a token one modifier changes and a second gives back', () => {
     assert.deepEqual(await warnings(both), []);
   });
 
+  it("is not warned of under 'var' where the text left standing follows what the second changes", async () => {
+    // compact says again that `line` is `{ink}`, and changes `rule`, where dark points `ink`: `var(--ink)` gives that value
+    const document = two(
+      { rule: ink(0.2), ink: ink(0.6), line: { $type: 'color', $value: '{ink}' } },
+      { ink: { $value: '{rule}' } },
+      { rule: { $value: srgb(1) }, line: { $value: '{ink}' } },
+    );
+    assert.deepEqual(await warnings(document, { references: 'var' }), []);
+    assert.deepEqual(await warnings(document), [said('--ink changes', VARS), said('--line changes', VARS)]);
+    // nor of a value the core computes, which compact says again, or which dark gives and wins
+    const mix = (name: string) => ({ $type: 'color', $value: `color-mix(in srgb, {${name}} 50%, white)` });
+    const again = two(
+      { rule: ink(0.2), ink: ink(0.6), tint: mix('ink') },
+      { ink: { $value: '{rule}' } },
+      { rule: { $value: srgb(1) }, tint: mix('ink') },
+    );
+    assert.deepEqual(await warnings(again, { references: 'var' }), []);
+    const last = two({ ink: ink(0.6), tint: ink(0.3) }, { tint: mix('ink') }, { ink: { $value: srgb(0) }, tint: ink(0.3) }, {}, [
+      'density',
+      'theme',
+    ]);
+    assert.deepEqual(await warnings(last, { references: 'var' }), []);
+  });
+
+  it('is asked of two light-dark() modifiers as of one, since one color-scheme sets both', async () => {
+    const lightDark = (light: string, dark: string) =>
+      ({ $extensions: { 'com.toghen': { css: { lightDark: { light, dark } } } } }) as unknown as Contexts;
+    const scheme = (base: Record<string, unknown>, dark: object, compact: object, high: object, sides = lightDark('light', 'dark')) => {
+      const document = two(base, dark, compact, { theme: sides, density: lightDark('cosy', 'compact') });
+      (document.modifiers as any).contrast = {
+        default: 'low',
+        contexts: { low: [], high: [high] },
+        $extensions: attribute('contrast'),
+      };
+      return { ...document, resolutionOrder: [...document.resolutionOrder, { $ref: '#/modifiers/contrast' }] } as ResolverDocument;
+    };
+    // high gives `t` back in dark alone; compact, which the same color-scheme sets, has it so already: right as written
+    const right = scheme(
+      { t: ink(0.2), u: ink(0.2) },
+      { t: { $value: srgb(1) } },
+      { t: { $value: srgb(0.2) }, u: { $value: srgb(0.8) } },
+      { t: { $value: srgb(0.2) } },
+    );
+    assert.deepEqual(await warnings(right), []);
+    // light is the side of dark: `t` is white on both sides, and high gives it back
+    const wrong = scheme(
+      { t: ink(0.2) },
+      { t: { $value: srgb(1) } },
+      { t: { $value: srgb(1) } },
+      { t: { $value: srgb(0.2) } },
+      lightDark('dark', 'light'),
+    );
+    assert.match((await run('@toghen contexts ds;', wrong, { onUnresolved: 'warn' })).css, /:root { --t: #ffffff }/);
+    assert.match((await warnings(wrong)).join(), /--t changes under 'theme', and 'contrast' gives it back/);
+  });
+
   it('says nothing more of a context refused for its spelling', async () => {
     const unspelled = two(
       { t: ink(0.2) },
@@ -579,6 +635,72 @@ describe('a token one modifier changes and a second gives back', () => {
     const out = await warnings(unspelled);
     assert.equal(out.length, 1);
     assert.match(out[0], /Cannot write context 'compact' of modifier 'density'/);
+  });
+});
+
+describe("a line that wins over an earlier block, under references: 'var'", () => {
+  const DARK = "[data-theme='dark']";
+  const document = (base: object, compact: object, dark: object): ResolverDocument =>
+    ({
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { base: { sources: [base] } },
+      modifiers: {
+        density: {
+          default: 'cosy',
+          contexts: { cosy: [], compact: [compact] },
+          $extensions: { 'com.toghen': { css: { contexts: { compact: { selector: '.compact' } } } } },
+        },
+        theme: {
+          default: 'light',
+          contexts: { light: [], dark: [dark] },
+          $extensions: { 'com.toghen': { css: { selector: "[data-theme='{context}']" } } },
+        },
+      },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/density' }, { $ref: '#/modifiers/theme' }],
+    }) as unknown as ResolverDocument;
+  const color = (v: number) => ({ $type: 'color', $value: srgb(v) });
+
+  it('is warned of, never an error, where the token only points elsewhere in the later one', async () => {
+    // dark points `line` at `rule`, so the block of light holds `line` too, and takes the value of compact away
+    const d = document(
+      { ink: color(0.2), rule: color(0.2), line: { $type: 'color', $value: '{ink}' } },
+      { line: { $value: srgb(0) } },
+      { ink: { $value: srgb(1) }, line: { $value: '{rule}' } },
+    );
+    const out = await run('@toghen contexts ds;', d, { references: 'var' });
+    assert.match(out.css, /\[data-theme='light'\] \{ --ink: #333333; --line: var\(--ink\) \}/);
+    assert.deepEqual(out.warnings, [
+      "[@toghen/postcss] --line changes under 'density' and 'theme', and the later block wins where both apply, with a value that is not the one of the two together. Use bind: 'chain', or declare the combination yourself.",
+    ]);
+    assert.deepEqual((await run('@toghen contexts ds;', d, { references: 'var', bind: 'chain' })).warnings, []);
+  });
+
+  it('is warned of where the later one leaves out a member of a text style', async () => {
+    const body = (more: object) => ({
+      body: { $type: 'typography', $value: { fontFamily: ['Inter'], fontSize: px(16), fontWeight: 400, lineHeight: 1.5, ...more } },
+    });
+    const d = document(body({}), body({ letterSpacing: px(1) }), body({ letterSpacing: px(2) }));
+    const out = await run('@toghen contexts ds;', d, { references: 'var' });
+    assert.match(out.css, new RegExp(`${DARK.replace(/[[\]]/g, '\\$&')} \\{ --body-letter-spacing: 2px`));
+    assert.deepEqual(out.warnings, [
+      "[@toghen/postcss] --body-letter-spacing changes under 'density' and 'theme', and the later block wins where both apply, with a value that is not the one of the two together. bind: 'chain' does not chain a text style or a member: give the member a token of its own, or declare the combination yourself.",
+    ]);
+  });
+
+  it('is not said of a token that both blocks write as a value: an open question', async () => {
+    const d = document({ t: color(0.2) }, { t: { $value: srgb(0) } }, { t: { $value: srgb(1) } });
+    assert.deepEqual((await run('@toghen contexts ds;', d, { references: 'var' })).warnings, []);
+  });
+
+  it('says nothing where the later block has the value of the two together', async () => {
+    // compact and dark both leave the letter spacing out, each for the whole style
+    const body = (more: object) => ({
+      body: { $type: 'typography', $value: { fontFamily: ['Inter'], fontSize: px(16), fontWeight: 400, lineHeight: 1.5, ...more } },
+    });
+    const d = document(body({ letterSpacing: px(1) }), body({}), body({}));
+    (d.modifiers as any).theme.$extensions = { 'com.toghen': { css: { contexts: { dark: { selector: '.dark' } } } } };
+    assert.deepEqual((await run('@toghen contexts ds;', d, { references: 'var' })).warnings, []);
   });
 });
 

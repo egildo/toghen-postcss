@@ -842,7 +842,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     const twinOwn = system.resolveToken(twinLookup, mode) ? propertyOf(twinLookup, mode) : undefined;
     if (own && twinOwn) out.push([lookup, twinOwn, twinLookup]);
     if (system.resolveToken(lookup, mode)?.$type === 'typography') {
-      const twinMembers = declaredMembers(twinLookup, mode);
+      const twinMembers = applied(twinLookup, mode);
       // Only a style that its group applies, a `font`, has its members written beside the group's other tokens.
       const dot = twinLookup.lastIndexOf('.');
       const beside = isProperty(cssIdentifier(twinLookup.slice(dot + 1))) ? group(twinLookup.slice(0, dot), mode) : [];
@@ -1218,6 +1218,21 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     return composites === 'shorthand' && system.resolveToken(lookup, mode)?.$type !== 'typography' ? [] : memberProperties(lookup, mode);
   }
 
+  /**
+   * The members of a text style that its group applies. One that the style leaves out, and only another context gives, is not
+   * among them where the group has a token of its own for it, such as a `letterSpacing` beside a `font`: that token says it.
+   */
+  function applied(lookup: string, mode: string | undefined): string[] {
+    const members = declaredMembers(lookup, mode);
+    const out = leftOut(lookup, mode);
+    const [, at, key] = /^[^.]*\.?(.*)\.([^.]*)$/.exec(lookup) ?? [];
+    if (out.length === 0 || at === undefined || !isProperty(cssIdentifier(key))) return members;
+    const beside = collectionOf(lookup)
+      .childrenOf(at, mode ?? collectionOf(lookup).getDefaultMode())
+      .flatMap((c) => (c.kind === 'token' ? [cssIdentifier(c.key)] : []));
+    return members.filter((m) => !(out.includes(m) && beside.includes(cssIdentifier(m))));
+  }
+
   /** The members a directive may give a property of their own, whichever form it is written in. */
   function memberProperties(lookup: string, mode: string | undefined): string[] {
     const token = system.resolveToken(lookup, mode);
@@ -1351,6 +1366,15 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     const accepted: { name: string; pair: { light: string; dark: string } }[] = [];
     // The modifiers refused whole, which write nothing.
     const refused = new Set<string>();
+    // What a modifier writes for a property, by context: `givenBack` asks what is left of it where another applies too.
+    const texts: Texts = new Map();
+    const note = (modifier: string, context: string, written: Written[]) => {
+      for (const { prop, value } of written) {
+        const said = texts.get(prop) ?? new Map<string, Map<string, string>>();
+        said.set(modifier, (said.get(modifier) ?? new Map<string, string>()).set(context, value));
+        texts.set(prop, said);
+      }
+    };
     for (const modifier of modifiers) {
       const pair = getLightDark(modifier);
       if (!pair) continue;
@@ -1391,6 +1415,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         );
       }
       accepted.push({ name: modifier.name, pair });
+      note(modifier.name, pair.light, light);
+      note(modifier.name, pair.dark, dark);
       for (const w of light) paired.set(w.prop, modifier.name);
       inRoot = inRoot.map((w) => {
         const l = light.find((x) => x.prop === w.prop);
@@ -1415,6 +1441,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         const [lit, dim] = [lightMode, darkMode].map((mode) =>
           declarations(atRule, result, path, mode, undefined, only, undefined, undefined, members),
         );
+        for (const { name, pair } of accepted) {
+          note(name, pair.light, lit);
+          note(name, pair.dark, dim);
+        }
         inRoot = unpairedRoot.map((w) => {
           const [l, d] = [lit, dim].map((side) => side.find((x) => x.prop === w.prop));
           if (!l || !d) return w;
@@ -1510,6 +1540,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
             );
         }
         everything.push(...written);
+        note(modifier.name, context, written);
         if (plan) written.unshift(...plan.flags(modifier.name, context));
         for (const { prop, token, chained } of written) {
           if (!chained && !(token && plan?.early.has(token)))
@@ -1543,9 +1574,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       }
     }
     if (!plan && collection.resolver) {
-      const writersOf = (prop: string) => [...(changedBy.get(prop) ?? []), ...(paired.has(prop) ? accepted.map(({ name }) => name) : [])];
       const writing = modifiers.filter((m) => !refused.has(m.name));
-      for (const message of givenBack(collection.resolver, writing, everything, writersOf)) report(atRule, result, message);
+      const { back, over } = givenBack(collection, writing, everything, texts);
+      for (const message of back) report(atRule, result, message);
+      for (const message of over) atRule.warn(result, message);
     }
     collisions(atRule, result, everything);
     if (layered) orders.set(root, layerOrders.set(layer, order));
@@ -1554,80 +1586,151 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
 
   /**
    * The sentences for what one modifier changes and a second gives back as it is by default. The blocks of the second leave
-   * such a token out, as they do any it does not vary, so where both apply the value of the first stays. Asked of the
-   * resolver, for each property written and each pair of modifiers. `modifiers` are in the order they win in.
+   * such a token out, as they do any it does not vary, so where both apply the text of the first stays. The resolver says
+   * what the two give together, for each property written and each pair of modifiers, and it is compared with what that
+   * text is there: under 'var' it follows what it refers to. `modifiers` are in the order they win in.
+   * And, under 'var', `over`: the sentences for a line that a later block holds only because a text style is one whole value,
+   * or because the token points elsewhere, and that wins over an earlier block with a value the two together do not have.
+   * ponytail: any other token that two blocks write as values has the same fault, and is not reported: decisions.md, 24 December 2026.
    */
   function givenBack(
-    resolver: NonNullable<Collection['resolver']>,
+    collection: Collection,
     modifiers: ModeModifier[],
     everything: Written[],
-    writersOf: (prop: string) => string[],
-  ): string[] {
+    texts: Texts,
+  ): { back: string[]; over: string[] } {
+    const resolver = collection.resolver!;
+    const lightDark = modifiers.filter((m) => getLightDark(m));
+    // One color-scheme sets every modifier written with light-dark(): each is on the side of the one asked for.
+    const input = (m: ModeModifier, context: string): Record<string, string> => {
+      const pair = getLightDark(m);
+      if (!pair) return { [m.name]: context };
+      const side = context === pair.light ? 'light' : 'dark';
+      return Object.fromEntries(lightDark.map((other) => [other.name, getLightDark(other)![side]]));
+    };
     // The contexts of a modifier that something is written for.
     const spelled = (m: ModeModifier) => m.contexts.filter((context) => getLightDark(m) || getContextSelector(m, context));
-    const found = new Map<string, { props: string[]; writer: string; silent: string; advice: string }>();
+    /** The CSS of a token or a member under an input, or `undefined`: no value there, or none CSS can write. */
+    const at = (lookup: string, under: Record<string, string>) => {
+      try {
+        const { owner, rest } = ownerOf(lookup);
+        const value = getAt(resolver.valueAt(referencePath(owner), under), rest.join('.'));
+        const member = system.resolveToken(owner)?.$type === 'typography' && rest.length === 1 ? initialOf(rest[0]) : undefined;
+        return spellAs(typeAt(lookup, undefined), value ?? member);
+      } catch {
+        return undefined;
+      }
+    };
+    let named: Map<string, string> | undefined;
+    const lookupOf = (prop: string) => {
+      named ??= new Map(
+        tokensUnder(collection.name, collection.getDefaultMode()).flatMap((lookup) =>
+          ['', ...declaredMembers(lookup, undefined).map((m) => `.${m}`)].map((m) => [propertyName(lookup + m), lookup + m] as const),
+        ),
+      );
+      return named.get(prop);
+    };
+    const textOf = (lookup: string, mode: string) => {
+      try {
+        return write(lookup, mode);
+      } catch {
+        return undefined;
+      }
+    };
+    /** What a text in the stylesheet is where an input applies. A `calc()` or a `color-mix()` stays as written, and equals no value. */
+    const standing = (text: string, under: Record<string, string>) =>
+      text.replace(/var\((--[^(),\s]+)\)/g, (whole, prop: string) => {
+        const lookup = lookupOf(prop);
+        return (lookup && at(lookup, under)) ?? whole;
+      });
+    /** Whether the later of two modifiers changes no value of a path there: it has the initial value of a member left out, or a text alone. */
+    const added = (who: string, m: ModeModifier, context: string) => {
+      const [here, ...others] = [context, ...m.contexts].map((c) => collection.modeNamed(`${m.name}=${c}`));
+      const [, owner, member] = /^(.*)\.([^.]*)$/.exec(who)!;
+      return leftOut(owner, here).includes(member) || others.every((mode) => sameIn(who, here, mode));
+    };
+    type Found = Map<string, { props: string[]; first: string; second: string; advice: string }>;
+    const [found, over]: Found[] = [new Map(), new Map()];
+    const tell = (all: Found, prop: string, owner: string, first: string, second: string, advice: string) => {
+      const key = [owner, first, second, advice].join('\0');
+      const known = all.get(key);
+      if (known) known.props.push(prop);
+      else all.set(key, { props: [prop], first, second, advice });
+    };
     for (const [prop, who] of new Map(everything.map((w) => [w.prop, w.who]))) {
-      const names = writersOf(prop);
-      if (names.length === 0 || who === undefined) continue;
+      const said = texts.get(prop);
+      if (!said || who === undefined) continue;
       const { owner, rest } = ownerOf(who);
-      const ref = referencePath(owner);
       let on: ReturnType<typeof resolver.dependsOn>;
       let links: NonNullable<TokenContexts['chains']['$value']>['links'];
       try {
-        on = resolver.dependsOn(ref);
-        links = resolver.contextsOf(ref).chains.$value?.links ?? [];
+        on = resolver.dependsOn(referencePath(owner));
+        links = resolver.contextsOf(referencePath(owner)).chains.$value?.links ?? [];
       } catch (err) {
         // Not a token of the resolver's document (one added by hand): nothing to say about it.
         if (err instanceof PathNotFoundError) continue;
         throw err;
       }
+      const depends = [...on.direct, ...on.through];
       const type = typeAt(who, undefined);
-      const at = (input: Record<string, string>) => {
-        try {
-          return spellAs(type, getAt(resolver.valueAt(ref, input), rest.join('.')));
-        } catch {
-          return undefined; // no value there, or none CSS can write
+      const usual = at(who, {});
+      /** Whether the text that stands in one modifier's context is right where a context of another applies too. */
+      const right = (text: string, m: ModeModifier, context: string, other: ModeModifier, second: string) => {
+        if (references === 'var') {
+          // What the later of the two gives itself; and the text both have, whichever of them gives it.
+          const step = links.find((link) => link.modifier === m.name)?.steps[context];
+          if (modifiers.indexOf(m) > modifiers.indexOf(other) && step && 'value' in step && !step.base) return true;
+          const same = ([name, c]: string[]) => textOf(who, collection.modeNamed(`${name}=${c}`)) === text;
+          if (Object.entries(input(other, second)).every(same)) return true;
         }
+        const both = { ...input(m, context), ...input(other, second) };
+        return standing(text, both) === at(who, both);
       };
-      const usual = at({});
-      for (const [i, silent] of modifiers.entries()) {
+      const advice = (pairs: number) =>
+        pairs > 0
+          ? "Spell the modifiers with a selector or an at-rule and use bind: 'chain'"
+          : rest.length > 0 || BLOCK_TYPES.has(type ?? '')
+            ? "bind: 'chain' does not chain a text style or a member: give the member a token of its own"
+            : references === 'resolve' && on.through.length > 0
+              ? "Use references: 'var' with bind: 'chain'"
+              : "Use bind: 'chain'";
+      for (const silent of modifiers) {
         // Under 'var' a block writes the text, which follows what it refers to: only what the modifier itself gives is lost.
-        if (names.includes(silent.name) || !(references === 'var' ? on.direct : [...on.direct, ...on.through]).includes(silent.name))
-          continue;
+        if (said.has(silent.name) || !(references === 'var' ? on.direct : depends).includes(silent.name)) continue;
         const back = spelled(silent);
-        if (back.some((context) => at({ [silent.name]: context }) !== usual)) continue;
-        for (const [j, writer] of modifiers.entries()) {
-          if (!names.includes(writer.name)) continue;
+        if (back.some((context) => at(who, input(silent, context)) !== usual)) continue;
+        for (const writer of modifiers) {
+          if (!said.has(writer.name) || !depends.includes(writer.name)) continue;
           const pairs = [writer, silent].filter((m) => getLightDark(m)).length;
           if (pairs === 2) continue; // taken together already
-          // Under 'var', in a context where the later of the two gives the token itself, its block has the text that wins.
-          const steps = references === 'var' && i < j ? links.find((link) => link.modifier === writer.name)?.steps : undefined;
-          const lost = spelled(writer).some((context) => {
-            const step = steps?.[context];
-            if (step && 'value' in step && !step.base) return false;
-            const alone = at({ [writer.name]: context });
-            return back.some((b) => at({ [writer.name]: context, [silent.name]: b }) !== alone);
-          });
+          const lost = [...said.get(writer.name)!].some(([context, text]) => back.some((b) => !right(text, writer, context, silent, b)));
           if (!lost) continue;
-          const advice =
-            pairs > 0
-              ? "Spell the modifiers with a selector or an at-rule and use bind: 'chain'"
-              : rest.length > 0 || BLOCK_TYPES.has(type ?? '')
-                ? "bind: 'chain' does not chain a text style or a member: give the member a token of its own"
-                : references === 'resolve' && on.through.length > 0
-                  ? "Use references: 'var' with bind: 'chain'"
-                  : "Use bind: 'chain'";
-          const key = [owner, writer.name, silent.name, advice].join('\0');
-          const known = found.get(key);
-          if (known) known.props.push(prop);
-          else found.set(key, { props: [prop], writer: writer.name, silent: silent.name, advice });
+          tell(found, prop, owner, writer.name, silent.name, advice(pairs));
+        }
+      }
+      if (references !== 'var') continue;
+      const blocks = modifiers.filter((m) => said.has(m.name) && !getLightDark(m));
+      for (const [i, later] of blocks.entries()) {
+        for (const earlier of blocks.slice(0, i)) {
+          const wrong = [...said.get(later.name)!].some(
+            ([context, text]) =>
+              added(who, later, context) && [...said.get(earlier.name)!.keys()].some((c) => !right(text, later, context, earlier, c)),
+          );
+          if (wrong) tell(over, prop, owner, earlier.name, later.name, advice(0));
         }
       }
     }
-    return [...found.values()].map(({ props, writer, silent, advice }) => {
-      const [change, them] = props.length > 1 ? ['change', 'them'] : ['changes', 'it'];
-      return `[@toghen/postcss] ${props.join(' and ')} ${change} under '${writer}', and '${silent}' gives ${them} back as by default, so the block of '${silent}' leaves ${them} out: where both apply, the value of '${writer}' stays. ${advice}, or declare the combination yourself.`;
-    });
+    const words = (props: string[]) => `${props.join(' and ')} ${props.length > 1 ? 'change' : 'changes'}`;
+    return {
+      back: [...found.values()].map(({ props, first, second, advice }) => {
+        const them = props.length > 1 ? 'them' : 'it';
+        return `[@toghen/postcss] ${words(props)} under '${first}', and '${second}' gives ${them} back as by default, so the block of '${second}' leaves ${them} out: where both apply, the value of '${first}' stays. ${advice}, or declare the combination yourself.`;
+      }),
+      over: [...over.values()].map(
+        ({ props, first, second, advice }) =>
+          `[@toghen/postcss] ${words(props)} under '${first}' and '${second}', and the later block wins where both apply, with a value that is not the one of the two together. ${advice}, or declare the combination yourself.`,
+      ),
+    };
   }
 
   /**
@@ -1799,7 +1902,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       if (!isStyle(t)) return [];
       const { component, rest, restExists } = collection.partsOf(t, mode);
       const givenBy = (x: string) => declaredMembers(full(x), mode);
-      const known = [...givenBy(t), ...(restExists ? givenBy(rest) : [])];
+      const known = [...givenBy(t), ...(restExists ? applied(full(rest), mode) : [])];
       const direct = (x: string) => {
         const at = x.lastIndexOf('.');
         return partAt(x.slice(0, at)) !== undefined && isProperty(cssIdentifier(x.slice(at + 1)));
@@ -2390,10 +2493,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
    * (`fontSize` → `font-size`), each reading the member's own property. Under `'font'`, the `font` shorthand reading the
    * token's property, then the members the shorthand cannot carry at their own.
    */
-  function typographyEntries(path: string, mode: string | undefined): Entry[] {
+  function typographyEntries(path: string, mode: string | undefined, members = declaredMembers(path, mode)): Entry[] {
     return [
       ...(typography === 'font' ? [{ prop: 'font', lookup: path }] : []),
-      ...declaredMembers(path, mode).map((name) => ({
+      ...members.map((name) => ({
         prop: cssIdentifier(name),
         lookup: `${path}.${name}`,
         own: propertyName(`${path}.${name}`),
@@ -2425,8 +2528,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       if (unwritten(lookup, mode)) return [];
       const isTypography = system.resolveToken(lookup, mode)?.$type === 'typography';
       // (only a key that is itself a property, `font`: a group of named styles is no mixin, each style has its own)
-      if (isTypography && typography === 'block' && isProperty(cssIdentifier(key))) return typographyEntries(lookup, mode);
-      const beside = typography === 'font' && isTypography ? declaredMembers(lookup, mode) : [];
+      if (isTypography && typography === 'block' && isProperty(cssIdentifier(key)))
+        return typographyEntries(lookup, mode, applied(lookup, mode));
+      const beside = typography === 'font' && isTypography ? applied(lookup, mode) : [];
       return [
         { prop: cssIdentifier(key), lookup },
         ...beside.map((name) => ({ prop: cssIdentifier(name), lookup: `${lookup}.${name}`, own: propertyName(`${lookup}.${name}`) })),
@@ -2506,6 +2610,9 @@ const BLOCK_TYPES = new Set(['typography']);
  * token or member the property was written for, which `collisions` compares.
  */
 type Written = { prop: string; value: string; token?: string; groupsOf?: string; chained?: true; who?: string };
+
+/** The text written for a property, by modifier and context. */
+type Texts = Map<string, Map<string, Map<string, string>>>;
 
 /**
  * One declaration a mixin writes: the property, the path it reads, and what it reads there. `own` is the
