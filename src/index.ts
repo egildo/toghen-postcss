@@ -1349,6 +1349,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     const introductions: ChildProps[] = [];
     const unpairedRoot = inRoot;
     const accepted: { name: string; pair: { light: string; dark: string } }[] = [];
+    // The modifiers refused whole, which write nothing.
+    const refused = new Set<string>();
     for (const modifier of modifiers) {
       const pair = getLightDark(modifier);
       if (!pair) continue;
@@ -1370,6 +1372,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           result,
           `[@toghen/postcss] Cannot write modifier '${modifier.name}' with light-dark(): '${lookup}' is a ${owner === lookup ? type : `${type} member`}, and light-dark() takes only colours. Write the modifier with a selector or an at-rule, or vary only colours in it.`,
         );
+        refused.add(modifier.name);
         continue;
       }
       // A token with a value on one side only has no pair. On the default's side it is in the defaults, as a block would leave it; on the other it would be lost.
@@ -1466,6 +1469,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           result,
           `[@toghen/postcss] Cannot write the contexts of modifier '${modifier.name}': contexts '${first}' and '${clash}' have the same CSS spelling, so neither block could be told from the other. Give each its own selector or at-rule.`,
         );
+        refused.add(modifier.name);
         continue;
       }
       for (const context of modifier.contexts) {
@@ -1538,9 +1542,87 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         }
       }
     }
+    if (!plan && collection.resolver) {
+      const writersOf = (prop: string) => [...(changedBy.get(prop) ?? []), ...(paired.has(prop) ? accepted.map(({ name }) => name) : [])];
+      const writing = modifiers.filter((m) => !refused.has(m.name));
+      for (const message of givenBack(collection.resolver, writing, everything, writersOf)) report(atRule, result, message);
+    }
     collisions(atRule, result, everything);
     if (layered) orders.set(root, layerOrders.set(layer, order));
     return blocks;
+  }
+
+  /**
+   * The sentences for what one modifier changes and a second gives back as it is by default. The blocks of the second leave
+   * such a token out, as they do any it does not vary, so where both apply the value of the first stays. Asked of the
+   * resolver, for each property written and each pair of modifiers. `modifiers` are in the order they win in.
+   */
+  function givenBack(
+    resolver: NonNullable<Collection['resolver']>,
+    modifiers: ModeModifier[],
+    everything: Written[],
+    writersOf: (prop: string) => string[],
+  ): string[] {
+    // The contexts of a modifier that something is written for.
+    const spelled = (m: ModeModifier) => m.contexts.filter((context) => getLightDark(m) || getContextSelector(m, context));
+    const found = new Map<string, { props: string[]; writer: string; silent: string; advice: string }>();
+    for (const [prop, who] of new Map(everything.map((w) => [w.prop, w.who]))) {
+      const names = writersOf(prop);
+      if (names.length === 0 || who === undefined) continue;
+      const { owner, rest } = ownerOf(who);
+      const ref = referencePath(owner);
+      let on: ReturnType<typeof resolver.dependsOn>;
+      try {
+        on = resolver.dependsOn(ref);
+      } catch (err) {
+        // Not a token of the resolver's document (one added by hand): nothing to say about it.
+        if (err instanceof PathNotFoundError) continue;
+        throw err;
+      }
+      const type = typeAt(who, undefined);
+      const at = (input: Record<string, string>) => {
+        try {
+          return spellAs(type, getAt(resolver.valueAt(ref, input), rest.join('.')));
+        } catch {
+          return undefined; // no value there, or none CSS can write
+        }
+      };
+      const usual = at({});
+      for (const [i, silent] of modifiers.entries()) {
+        // Under 'var' a block writes the text, which follows what it refers to: only what the modifier itself gives is lost.
+        if (names.includes(silent.name) || !(references === 'var' ? on.direct : [...on.direct, ...on.through]).includes(silent.name))
+          continue;
+        const back = spelled(silent);
+        if (back.some((context) => at({ [silent.name]: context }) !== usual)) continue;
+        for (const [j, writer] of modifiers.entries()) {
+          if (!names.includes(writer.name)) continue;
+          const pairs = [writer, silent].filter((m) => getLightDark(m)).length;
+          // Two pairs are taken together already; and of two that give the token itself, the later wins, and its block does.
+          if (pairs === 2 || (references === 'var' && i < j && on.direct.includes(writer.name))) continue;
+          const lost = spelled(writer).some((context) => {
+            const alone = at({ [writer.name]: context });
+            return alone !== usual && back.some((b) => at({ [writer.name]: context, [silent.name]: b }) !== alone);
+          });
+          if (!lost) continue;
+          const advice =
+            pairs > 0
+              ? "Spell the modifiers with a selector or an at-rule and use bind: 'chain'"
+              : rest.length > 0 || BLOCK_TYPES.has(type ?? '')
+                ? "bind: 'chain' does not chain a text style or a member: give the member a token of its own"
+                : references === 'resolve' && on.through.length > 0
+                  ? "Use references: 'var' with bind: 'chain'"
+                  : "Use bind: 'chain'";
+          const key = [owner, writer.name, silent.name, advice].join('\0');
+          const known = found.get(key);
+          if (known) known.props.push(prop);
+          else found.set(key, { props: [prop], writer: writer.name, silent: silent.name, advice });
+        }
+      }
+    }
+    return [...found.values()].map(({ props, writer, silent, advice }) => {
+      const [change, them] = props.length > 1 ? ['change', 'them'] : ['changes', 'it'];
+      return `[@toghen/postcss] ${props.join(' and ')} ${change} under '${writer}', and '${silent}' gives ${them} back as by default, so the block of '${silent}' leaves ${them} out: where both apply, the value of '${writer}' stays. ${advice}, or declare the combination yourself.`;
+    });
   }
 
   /**
