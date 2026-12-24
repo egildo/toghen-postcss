@@ -532,6 +532,20 @@ describe('the running example', () => {
       const nested = clone(example);
       sourceOf(nested, 'button').button.hover.pressed = { backgroundColor: { $type: 'color', $value: '{surface.accent}' } };
 
+      const edged = clone(example);
+      const button = sourceOf(edged, 'button').button;
+      const edge = (width: number) => ({
+        $type: 'border',
+        $value: { width: { value: width, unit: 'px' }, style: 'solid', color: '{surface.accent}' },
+      });
+      button.border = edge(1);
+      button.hover.border = edge(2);
+      button.backgroundImage = { $type: 'gradient', $value: [{ color: '{surface.accent}', position: 0 }] };
+
+      const back = clone(await loadExample('ds-striped.resolver.json'));
+      const striped = (sources: unknown) => (sources as Record<string, any>[]).find((source) => source.surface?.stripe)!.surface;
+      striped(back.modifiers!.density.contexts.compact).stripe = striped(back.sets!.base.sources).stripe;
+
       // [input, options, document, a note on what makes the case]
       type Case = [string, Partial<ToghenPluginOptions>?, ResolverDocument?, string?];
       const cases: Case[] = [
@@ -563,6 +577,9 @@ describe('the running example', () => {
         ['.a { @toghen declare ds.nothing; }'],
         ['.a { @toghen declare nothing; }'],
         [MIXINS, {}, nested, 'a token at button.hover.pressed.backgroundColor: two values of the state axis nested'],
+        ['.a { x: t(button.border.width); }', {}, edged, 'a border in button, and another in its hover part'],
+        [MIXINS, {}, edged, 'a gradient at button.backgroundImage'],
+        ['@toghen contexts surface.stripe;', {}, back, 'density gives surface.stripe back as it is by default'],
       ];
       const lines: string[] = [];
       for (const [input, options = {}, document, note] of cases) {

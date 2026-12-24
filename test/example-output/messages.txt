@@ -82,6 +82,15 @@
 @toghen mixins;   (a token at button.hover.pressed.backgroundColor: two values of the state axis nested)
     [@toghen/postcss] Cannot write the mixins of "button": Path 'button.hover.pressed.backgroundColor' nests two parts of axis 'state': 'hover' and 'pressed'. Give the group "com.toghen": { "css": { "parts": false } }, or rename a key.
 
+.a { x: t(button.border.width); }   (a border in button, and another in its hover part)
+    [@toghen/postcss] "ds.button.border.width" does not follow a part: a part of "ds.button" gives "ds.button.border" whole, and this read keeps the member at rest. Read "ds.button.border" whole, or give the member a token of its own, in the group and in the part.
+
+@toghen mixins;   (a gradient at button.backgroundImage)
+    [@toghen/postcss] Cannot write token "ds.button.backgroundImage": No CSS serialisation for a value of shape { color, position }. Composite types the core resolves but this adapter cannot yet write are `gradient` (the DTCG value carries stops but no direction) and `typography` (a block of several CSS properties, not one value: write its members instead, `toghen(path.fontSize)`, `toghen(path.lineHeight)` and so on, or set `typography: 'font'`), and a `strokeStyle` object (`dashArray`, `lineCap`: CSS has no dash pattern).
+
+@toghen contexts surface.stripe;   (density gives surface.stripe back as it is by default)
+    [@toghen/postcss] --surface-stripe changes under 'theme', and 'density' gives it back as by default, so the block of 'density' leaves it out: where both apply, the value of 'theme' stays. Use bind: 'chain', or declare the combination yourself.
+
 .a { x: t(text.default); }   (a system of two collections, ds and other)
     [@toghen/postcss] Cannot resolve token "text.default": Collection 'text' not found.
 

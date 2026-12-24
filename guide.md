@@ -293,7 +293,7 @@ A group can have parts and no rest of its own, when its rest comes from elsewher
 
 Each part sets its own property, so the recipe's value shows until a part applies. Apply `--chip` after the recipe.
 
-A text style in a part is taken member by member. `hover.font` may hold a letter spacing that `font` at rest lacks, and the part sets it. A member that the part's style leaves out keeps the value at rest. The [reference](./reference.md#toghen-mixins) has the rule for each member.
+A text style in a part is taken member by member. `hover.font` may hold a letter spacing that `font` at rest lacks, and the part sets it. A member that the part's style leaves out has its CSS initial value again; to keep the value at rest, state it in the part. The [reference](./reference.md#toghen-mixins) has the rule for each member.
 
 When two parts match at once, the token with more parts wins. On a tie, the one whose latest differing axis comes later in the vocabulary wins: the axes as declared, then the values of each axis as declared. This is the core's answer, [`applies()`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#appliescomponent-selection-mode-recordstring-string), and the mixin writes it into the order of its rules: rules with more parts come after rules with fewer, then in the tie order. Each rule puts its spelling inside `:where()`, so every part rule weighs the same as the rule that applies the mixin, and a spelling's weight never decides which part wins: not a `:hover` against an at-rule or a `:where()` later in the vocabulary, and not an id against a chain of lighter spellings. Two values of one axis can match at once in a browser, as `:hover` and `:active` do; the core is never asked that, and the value declared later wins. The key order in your document is not read. Declare the `variant` axis first and the state axes after. Nest a value's own state inside the value, so the value keeps its look under a state. The example does this for `selected`, which is a value of the selection axis: `button.selected.hover`, whose rule comes after every rule of one part.
 
@@ -523,7 +523,7 @@ A theme spelled as a media query lets only the operating system choose. For two 
 :root { --color-bg: light-dark(#ffffff, #000000) }
 ```
 
-`light-dark()` follows the used `color-scheme`, which the app sets on any element. `:root { color-scheme: light dark; }` follows the system; `color-scheme: light` or `color-scheme: dark` on any element chooses for that element and its descendants. The plugin writes no `color-scheme`, and without one the light side shows. Only colours can be paired, and no mixin or spelling is written for the modifier (a comment says so). A media-query spelling remains the choice for browsers older than 2024, which do not know `light-dark()`.
+`light-dark()` follows the used `color-scheme`, which the app sets on any element. `:root { color-scheme: light dark; }` follows the system; `color-scheme: light` or `color-scheme: dark` on any element chooses for that element and its descendants. The plugin writes no `color-scheme`, and without one the light side shows. Only colours can be paired, and no mixin or spelling is written for the modifier (a comment says so). One `color-scheme` moves every modifier spelled this way, so a colour that two of them change is paired from both light and both dark. A media-query spelling remains the choice for browsers older than 2024, which do not know `light-dark()`.
 
 ## When Lightning CSS runs after the plugin
 
@@ -592,6 +592,10 @@ Every custom property, a chain's empty flags (`--scheme--dark: ;`) and the layer
 
 The fallback is the token's value as the [`references`](./reference.md#references) option writes it: the literal by default, and under `references: 'var'` the `var()` of the token it refers to, so `t(hue.soft.bg)` is `var(--hue-soft-bg, var(--palette-orange-100))`. A read of a group that `@toghen contexts` does not declare then still follows the palette and its theme. A token that a part changes is read through the component's local property first, as in its mixin: `t(button.backgroundColor)` is `var(--_button-background-color, var(--button-background-color, #ffffff))`, so a rule you write inside the component follows its parts.
 
+A part gives a border whole, so only a read of the whole border follows it. With a border in `button` and a thicker one in `button.hover`, `t(button.border.width)` stays at the width at rest, and the build warns. Read `t(button.border)`, or give the width a token of its own, `borderWidth`, in the group and in the part. If you want the width at rest, write `t(button.border.width as value)`.
+
+In `@property` and `@font-face`, `t()` writes the value, since CSS allows no `var()` there.
+
 ## Write a text style
 
 A typography token is one mixin. Under the default option, `block`, the mixin holds longhands. Under `typography: 'font'`, it holds the shorthand. With `@toghen mixins;` above it, a rule that applies the token gets these:
@@ -650,6 +654,8 @@ The shorthand under `font`:
 ```
 
 The shorthand cannot carry some members, such as letter spacing. Those are written beside it.
+
+A text style is one whole value. If `button.font` has a letter spacing and `button.hover.font` has none, the letter spacing goes back to `normal` on hover, and the same holds for a style that a context gives. To keep the spacing, state it in the second style too.
 
 ## Keep tiers as var() links
 
@@ -804,6 +810,14 @@ Under `references: 'resolve'`, where the blocks of both write the property, the 
 
 Give each member that changes a token of its own, and refer to it under `references: 'var'`. A border with the colour `{line.color}` and the width `{line.width}` follows the theme for one and the density for the other.
 
+Without the option, the build also says when one modifier changes a token and a second gives it back as it is by default. The block of the second leaves such a token out, so where both apply the value of the first stays:
+
+```text
+--surface-stripe changes under 'theme', and 'density' gives it back as by default, so the block of 'density' leaves it out: where both apply, the value of 'theme' stays. Use bind: 'chain', or declare the combination yourself.
+```
+
+This one stops the build under `onUnresolved: 'throw'`.
+
 ## Theme a system with a map
 
 The same resolver document with another overrides map gives another stylesheet. The map sends a file reference, as the document writes it, to another file. The example's [warm.overrides.json](https://codeberg.org/Toghen/lib/src/branch/main/example/warm.overrides.json) reads `roles.warm.tokens.json` wherever the document says `roles.tokens.json`. Build the system twice, once with the map, and run the plugin once per system:
@@ -890,6 +904,9 @@ Cannot resolve token "ds.nothing.color": Token 'nothing.color' not found in coll
 - **A token is not written.** A path has a typo: `Cannot resolve token "ds.button.colour": Token 'button.colour' not found in collection 'ds' for mode 'light/regular'.`
 - **The build says a collection is not found.** The system has two token collections, so a path needs its collection name: `Cannot resolve token "text.default": Collection 'text' not found.`
 - **The build warns about a token that changes under two modifiers.** Use `bind: 'chain'`, or `references: 'var'` and the declarations you need. See [Make a token follow two modifiers](#make-a-token-follow-two-modifiers) for the message and the two fixes in context.
+- **The build says that a modifier gives a token back as by default.** The message names the way out. See [Make a token follow two modifiers](#make-a-token-follow-two-modifiers).
+- **A letter spacing went back to `normal` on hover, or in one context.** The text style given there leaves it out. State it there: see [Write a text style](#write-a-text-style).
+- **A comment in a mixin says a property is left out.** The token has no CSS spelling, as a gradient. The build's warning gives the reason.
 - **The build says it cannot chain a token.** The message names the modifiers and the cause. For a text style or a member of a composite, see [Make a token follow two modifiers](#make-a-token-follow-two-modifiers). For the other causes, see [the reference](./reference.md#messages-for-chains).
 - **A colour is transparent, or a subtree ignores its `color-scheme`, in the production build only.** Lightning CSS lowered the `light-dark()` pairs after the plugin. Exclude `Features.LightDark`, as [When Lightning CSS runs after the plugin](#when-lightning-css-runs-after-the-plugin) shows.
 - **The linter flags an at-rule.** If the linter does not know `@toghen`, `@mixin`, `@apply`, `@contents`, `@custom-media` or `@custom-selector`, add them to its list of at-rules that it ignores.

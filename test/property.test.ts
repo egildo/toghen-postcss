@@ -143,6 +143,41 @@ describe('toghen() reads the custom property', () => {
   });
 });
 
+describe('a read where CSS allows no var()', () => {
+  it('writes the value in the descriptors of an at-rule, under either references, and says nothing', async () => {
+    const d = doc();
+    const field = (d.sets as any).base.sources[0].field;
+    field.ink = { $type: 'color', $value: '{field.color}' };
+    field.face = { $type: 'fontFamily', $value: '{field.fontFamily}' };
+    for (const references of ['resolve', 'var'] as const) {
+      const out = await run(
+        "@property --x { syntax: '<color>'; inherits: true; initial-value: t(ds.field.ink); } " +
+          '@FONT-FACE { font-family: t(ds.field.face); src: url(a.woff2); } ' +
+          '@counter-style dots { suffix: t(ds.field.opacity); } ' +
+          '@font-palette-values --p { font-family: toghen(ds.field.face); }',
+        { references },
+        d,
+      );
+      assert.equal(
+        out.css,
+        "@property --x { syntax: '<color>'; inherits: true; initial-value: #1a1a1a } " +
+          '@FONT-FACE { font-family: Inter, sans-serif; src: url(a.woff2) } ' +
+          '@counter-style dots { suffix: 0.9 } ' +
+          '@font-palette-values --p { font-family: Inter, sans-serif }',
+      );
+      assert.deepEqual(out.warnings, []);
+    }
+  });
+
+  it('writes var() in a rule, and in a rule inside any other at-rule', async () => {
+    const out = await run('@media print { a { color: t(ds.field.color); } } @supports (gap: 0) { a { gap: t(ds.field.gap); } }');
+    assert.equal(
+      out.css,
+      '@media print { a { color: var(--field-color, #1a1a1a) } } @supports (gap: 0) { a { gap: var(--field-gap, 8px) } }',
+    );
+  });
+});
+
 describe('the collection segment of a path', () => {
   it('may be left out when the system has one collection', async () => {
     const out = await run('a { color: t(field.color); gap: t(ds.field.gap); }');

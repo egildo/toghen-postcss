@@ -998,3 +998,69 @@ every context with a spelling, and the parent context no longer has to be known.
   is declared in another stylesheet. When `declare` and `references: 'var'`
   run together it could warn about a target this run never declared. Not done;
   the demo's test checks it from outside instead.
+
+## Ruled and built: what the review of December 2026 left to rule (24 December 2026)
+
+**Status:** built, not released. The plan's rulings 9a, 10a, 11a, 12a, 13a, 35a and 37a, and what lib's 3c, 5a and 8a ask of this package.
+
+**The rulings:**
+
+- **9a. A text style is one whole value.** A member that a context's or a part's style leaves out has its CSS initial value, from `mdn-data`. It holds for `contexts`, `declare`, mixins and reads.
+- **10a. No `var()` where CSS allows none.** A read in `@property` or `@font-face` writes the value. `@counter-style` and `@font-palette-values` have the same rule in CSS, and are covered too.
+- **11a. A read of one member that no part moves is warned of.** `t(button.border.width)`, where a part gives the border whole. It is always a warning. `as value` says that the value at rest is wanted.
+- **12a. Two `light-dark()` modifiers are paired from both light and both dark.** Before, the pair of the later one was written and the other's dark colour was lost.
+- **13a. A token that a mixin leaves out leaves a comment in its place.**
+- **35a. A token that points elsewhere and lands on the same value** is written, where what it pointed to changes. Only under `references: 'var'`.
+- **37a. A token that one modifier changes and a second gives back is reported,** with the way out. It goes through `onUnresolved`.
+
+**What lib's rulings change here:**
+
+- **8a.** A context replaces a composite's `$value` whole, so no `$value` is ever impossible to factor. The message `Cannot chain "<token>" ($value)` is gone.
+- **3c.** A group that extends another has the inherited tokens and parts in its mixin. `$root` has the name of its group, and is left out of the group's mixin instead of silencing it.
+- **5a.** A context named `default` is read by its name. Only a test was needed.
+
+**What breaks:**
+
+- A style in a context or in a part that counted on keeping the letter spacing at rest loses it. State it in that style.
+- A build under `onUnresolved: 'throw'` stops at a token that a second modifier gives back, and at the refusal in the next line.
+- Under `references: 'var'`, a token that is no colour, points elsewhere under a `light-dark()` modifier and lands on the same value is refused, as any other token that such a modifier varies and that is no colour. It was silently wrong.
+- A read in the four at-rules no longer holds a `var()`.
+- More lines in some stylesheets: a comment in a mixin, a line for a token of ruling 35.
+
+**What the build found:**
+
+- **Two parts can apply at once.** Where hover brings a letter spacing and pressed has none, and the style at rest has none either, there is no local property to give back. The pressed part then sets `letter-spacing: normal`. Where the group has a `letterSpacing` token beside the style, it gives that token back.
+- **`bind: 'chain'` is not the way out for every token of ruling 37.** A text style, a member and a `light-dark()` modifier are not chained, so the message gives each its own advice.
+- **The modifier that gives a token back can be the earlier one,** where the later only changes what the token refers to. It is warned of too.
+- **It is also said where neither shows it alone.** Compact refers `t` to `rule`, which has the default's value, and dark changes `rule`: only the two together differ.
+- **Some members have no single initial value** in `mdn-data`, such as `textAlign`. They are not reset. The reference lists them.
+
+**Measured:**
+
+- The plugin before this work and after it, on the new lib: the stylesheet of `@toghen/ui` and lib's example documents, under every setting of `references`, `typography` and `bind`. 56 runs, no difference in the CSS or in the warnings. The built stylesheet of `@toghen/ui`, through the mixins polyfill, is the same byte for byte.
+- 1500 documents made at random, with one or two modifiers, each combination compared with the value lib gives. The new warning of ruling 37 named no property that was right. With one modifier, no value was wrong. With two, the values that were wrong and not reported are of the two kinds under *Noticed, not fixed*, or refer to a token that is.
+
+**Not measured:** no browser was opened. The time of a build was only looked at, on one machine, and was up to a quarter longer on `@toghen/ui`, with much noise.
+
+**Closes,** from the entry of 23 December 2026: the first three lines and the last of *Noticed, not fixed* (a part's style that leaves out a member, a context's, a token whose reference changes, a token that a second modifier gives back).
+
+**Noticed, not fixed:**
+
+- **Two modifiers that both write one token as a value, under `references: 'var'` without `bind`.** The later block wins whole, also its default context's, and nothing is said. The warning for it is given under `'resolve'` only. The specs say that the combination comes out right under `'var'`, which holds for a token made of references alone.
+- **A token that no modifier changes alone, and two together do.** No block writes it and nothing is said. An example is `e` that refers to `b` in one modifier, where `b` has the value `e` had, while the other modifier changes `b`.
+
+## Found in review: false warnings of ruling 37, and two lines that hid a value (24 December 2026)
+
+**Status:** built, not released.
+
+**Fixed:**
+
+- **The warning of ruling 37 was given where nothing was wrong,** and stopped the build under `'throw'`. Under `references: 'var'` it did not see that the text left standing follows to the right value, as where compact says again the reference a token has by default. With a `light-dark()` modifier among three, it judged one side alone, which no `color-scheme` gives. Now the text is read in the combination, and the `light-dark()` modifiers are taken together. The entry before this one says that the warning named no property that was right: it did.
+- **A line written for ruling 9 or 35 could win over an earlier block.** Under `'var'`, a later block's `letter-spacing: normal`, or a token written again, replaced a value that was right before this round, in silence. The line is right for its own modifier, so it stays, and a new warning names it. It is always a warning.
+- **A group's own `letterSpacing` beside a `font`.** Where the style has a letter spacing in another context only, the mixin wrote the property twice, so a part's letter spacing was lost, or the token beside the style was. The token beside the style is read now, as before this round.
+
+**Measured in Chromium:** documents made at random, with up to three modifiers, on one element and on nested ones, before this round and after it. No warning of ruling 37 was left that named a right value. The stylesheet of `@toghen/ui` is the same byte for byte, with no warning.
+
+**Older than this round, not fixed:** both lines under *Noticed, not fixed* in the entry before this one. Version 0.3.0 gives the same CSS for them, and says nothing either.
+
+**Open:** a part's style that has a letter spacing in one context only, in a group with a `letterSpacing` beside its `font`. In the other contexts the part writes `normal`, where a part that never has one gives the group's token back.

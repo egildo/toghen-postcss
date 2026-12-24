@@ -368,6 +368,117 @@ describe("a part's mixin", () => {
     }
   });
 
+  describe('gives a text style whole', () => {
+    const text = (more: object = {}) => ({
+      $type: 'typography',
+      $value: { fontFamily: ['Inter', 'sans-serif'], fontSize: rem(1), fontWeight: 400, lineHeight: 1.5, ...more },
+    });
+    const px = (value: number) => ({ value, unit: 'px' });
+    const spacing = (value: number) => ({ $type: 'dimension', $value: px(value) });
+    const TYPOGRAPHY = ['block', 'font'] as const;
+    const mixins = (tag: Record<string, unknown>, options: Partial<ToghenPluginOptions>) =>
+      toghen('@toghen mixins;', { onUnresolved: 'throw', ...options }, doc(defaultButton(), { tag }));
+
+    it('so a member of the style at rest that it leaves out has its initial value', async () => {
+      const tag = {
+        font: text({
+          letterSpacing: px(1),
+          fontStyle: 'italic',
+          textTransform: 'uppercase',
+          textDecoration: 'underline',
+          textAlign: 'end',
+        }),
+        hover: { font: text() },
+      };
+      for (const typography of TYPOGRAPHY) {
+        const out = await mixins(tag, { typography });
+        const hover = body(out.css, '--ui-tag-hover')!;
+        const rest = body(out.css, '--ui-tag')!;
+        for (const [member, own, initial] of [
+          ['letter-spacing', '1px', 'normal'],
+          ['text-transform', 'uppercase', 'none'],
+          ['text-decoration', 'underline', 'none'],
+          // the shorthand carries the font style, and resets it itself
+          ...(typography === 'block' ? [['font-style', 'italic', 'normal']] : []),
+        ]) {
+          const local = `--_ui-tag-font-${member}`;
+          assert.ok(`${hover};`.includes(`${local}: ${initial};`), hover);
+          assert.ok(rest.includes(`${local}: initial;`), rest);
+          assert.ok(rest.includes(` ${member}: var(${local}, var(--ui-tag-font-${member}, ${own}));`), rest);
+        }
+        assert.equal(hover.includes('font-style'), typography === 'block');
+        // CSS gives this one no single initial value, so it stays the one at rest
+        assert.doesNotMatch(hover, /text-align/);
+      }
+    });
+
+    it('so it takes away what another part brings, where both apply', async () => {
+      const tag = {
+        font: text(),
+        hover: { font: text({ letterSpacing: px(2) }) },
+        pressed: { font: text() },
+        // its own token says it, whatever the order of the keys
+        disabled: { letterSpacing: spacing(3), font: text() },
+      };
+      for (const typography of TYPOGRAPHY) {
+        const { css } = await mixins(tag, { typography });
+        assert.match(body(css, '--ui-tag-hover')!, /(^|; )letter-spacing: var\(--ui-tag-hover-font-letter-spacing, 2px\)$/);
+        assert.match(body(css, '--ui-tag-pressed')!, /^letter-spacing: normal; --_ui-tag-font/);
+        assert.deepEqual(body(css, '--ui-tag-disabled')!.match(/(?<!-)letter-spacing: [^;]+/g), [
+          'letter-spacing: var(--ui-tag-disabled-letter-spacing, 3px)',
+        ]);
+      }
+    });
+
+    it('so it gives the rest its own letter spacing back, where a token beside the style at rest holds it', async () => {
+      const tag = {
+        font: text(),
+        letterSpacing: spacing(1),
+        hover: { font: text({ letterSpacing: px(2) }) },
+        pressed: { font: text() },
+        disabled: { letterSpacing: spacing(3), font: text() },
+      };
+      for (const typography of TYPOGRAPHY) {
+        const { css } = await mixins(tag, { typography });
+        assert.match(body(css, '--ui-tag-pressed')!, /^--_ui-tag-letter-spacing: initial; --_ui-tag-font/);
+        assert.doesNotMatch(body(css, '--ui-tag-pressed')!, /letter-spacing: normal/);
+        assert.deepEqual(body(css, '--ui-tag-disabled')!.match(/--_ui-tag-letter-spacing: [^;]+/g), [
+          '--_ui-tag-letter-spacing: var(--ui-tag-disabled-letter-spacing, 3px)',
+        ]);
+      }
+    });
+
+    it('and leaves a letter spacing to the token beside the style, where the style has one in another context alone', async () => {
+      // dark gives the style one; by default the group's own token says it, before the style or after
+      const wide = { font: text({ letterSpacing: px(2) }) };
+      for (const tag of [
+        { letterSpacing: spacing(1), font: text(), hover: wide, pressed: { font: text() } },
+        { font: text(), letterSpacing: spacing(1), hover: wide, pressed: { font: text() } },
+      ]) {
+        const d = doc(defaultButton(), { tag });
+        (d.modifiers as any).theme.contexts.dark = [{ ui: { tag: { font: { $value: text({ letterSpacing: px(4) }).$value } } } }];
+        for (const typography of TYPOGRAPHY) {
+          const { css } = await toghen('@toghen mixins;', { onUnresolved: 'throw', typography }, d);
+          assert.deepEqual(
+            body(css, '--ui-tag')!
+              .split(' @contents')[0]
+              .match(/(?<!-)letter-spacing: [^;]+/g),
+            ['letter-spacing: var(--_ui-tag-letter-spacing, var(--ui-tag-letter-spacing, 1px))'],
+          );
+          assert.match(body(css, '--ui-tag-hover')!, /--_ui-tag-letter-spacing: var\(--ui-tag-hover-font-letter-spacing, 2px\)/);
+          assert.match(body(css, '--ui-tag-pressed')!, /^--_ui-tag-letter-spacing: initial; /);
+          assert.doesNotMatch(body(css, '--ui-tag-pressed')!, /normal/);
+        }
+      }
+    });
+
+    it('and takes nothing away that no mixin writes', async () => {
+      const silent = { $extensions: { 'com.toghen': { css: { write: false } } } };
+      const tag = { font: text(), hover: { font: { ...text({ letterSpacing: px(2) }), ...silent } }, pressed: { font: text() } };
+      assert.doesNotMatch(body((await mixins(tag, {})).css, '--ui-tag-pressed')!, /letter-spacing/);
+    });
+  });
+
   it('writes mixins in document order, a part after the group it belongs to', async () => {
     const out = await toghen('@toghen mixins;');
     const all = names(out.css);
@@ -383,6 +494,119 @@ describe("a part's mixin", () => {
     };
     const out = await toghen('@toghen mixins;', {}, doc(button));
     assert.match(out.warnings[0], /nests two parts of axis 'state': 'hover' and 'pressed'/);
+  });
+});
+
+describe('a read of one member of a token a part gives whole', () => {
+  const border = (width: number) => ({ $type: 'border', $value: { width: { value: width, unit: 'px' }, style: 'solid', color: INK } });
+  const font = (size: number) => ({
+    $type: 'typography',
+    $value: { fontFamily: ['Inter'], fontSize: rem(size), fontWeight: 400, lineHeight: 1.5 },
+  });
+  const button = { border: border(1), outline: border(1), font: font(1), hover: { border: border(2), font: font(2) } };
+  const warning = (whole: string, member: string) =>
+    `[@toghen/postcss] "ds.ui.button.${whole}.${member}" does not follow a part: a part of "ds.ui.button" gives "ds.ui.button.${whole}" whole, and this read keeps the member at rest. Read "ds.ui.button.${whole}" whole, or give the member a token of its own, in the group and in the part.`;
+
+  it('is written, and warned of once, also under throw', async () => {
+    for (const onUnresolved of ['warn', 'throw'] as const) {
+      const out = await toghen('a { border-width: t(ui.button.border.width) t(ui.button.border.width); }', { onUnresolved }, doc(button));
+      assert.equal(norm(out.css), 'a { border-width: var(--ui-button-border-width, 1px) var(--ui-button-border-width, 1px) }');
+      assert.deepEqual(out.warnings, [warning('border', 'width')]);
+    }
+  });
+
+  it("is warned of for a text style's member that the font shorthand carries, and not under typography: 'block'", async () => {
+    const read = 'a { font-size: t(ui.button.font.fontSize); }';
+    assert.deepEqual((await toghen(read, { typography: 'font' }, doc(button))).warnings, [warning('font', 'fontSize')]);
+    const block = await toghen(read, {}, doc(button));
+    assert.deepEqual(block.warnings, []);
+    assert.match(block.css, /var\(--_ui-button-font-font-size, /);
+  });
+
+  it('is silent for the value, for the whole token, for a border no part gives, and for what the directives read', async () => {
+    const out = await toghen(
+      '@toghen contexts; @toghen mixins; a { border-width: t(ui.button.border.width as value); border: t(ui.button.border); outline-width: t(ui.button.outline.width); }',
+      { typography: 'font' },
+      doc(button),
+    );
+    assert.deepEqual(out.warnings, []);
+  });
+});
+
+describe('a group that extends another', () => {
+  const small = {
+    'button-small': { $extends: '{ui.button}', paddingBlock: { $type: 'dimension', $value: rem(0.25) } },
+  };
+
+  it('has the inherited tokens and parts in its mixin, and re-points its own', async () => {
+    for (const references of ['resolve', 'var'] as const) {
+      const out = await toghen('@toghen contexts; @toghen mixins;', { onUnresolved: 'throw', references }, doc(defaultButton(), small));
+      const written = (token: string, literal: string) => (references === 'var' ? `var(--ui-button-${token})` : literal);
+      const css = norm(out.css);
+      assert.ok(css.includes(`--ui-button-small-background: ${written('background', '#1a66e6')};`), css);
+      assert.ok(css.includes(`--ui-button-small-hover-background: ${written('hover-background', '#144fbd')};`), css);
+      assert.ok(css.includes('--ui-button-small-padding-block: 0.25rem;'), css);
+      const mixin = body(out.css, '--ui-button-small')!;
+      assert.ok(mixin.includes('--_ui-button-small-background: initial; '), mixin);
+      assert.ok(
+        mixin.includes(
+          `background: var(--_ui-button-small-background, var(--ui-button-small-background, ${written('background', '#1a66e6')}))`,
+        ),
+        mixin,
+      );
+      assert.ok(
+        mixin.includes(
+          `&:where(:hover) { --_ui-button-small-background: var(--ui-button-small-hover-background, ${written('hover-background', '#144fbd')}) }`,
+        ),
+        mixin,
+      );
+      // as many rules as the group it extends
+      assert.equal(mixin.split('&:where(').length, body(out.css, '--ui-button')!.split('&:where(').length);
+      // dark changes a colour both read, so its block has the inherited token of each
+      const dark = css.split("[data-theme='dark'] { ")[1].split(' }')[0];
+      assert.ok(dark.includes(`--ui-button-small-hover-background: ${written('hover-background', '#1a1a1a')}`), dark);
+      assert.doesNotMatch(css, /object Object|toghen\(/);
+      assert.deepEqual(out.warnings, []);
+    }
+  });
+
+  it('is not said to mix the tokens of two files: an inherited token is written in none', async () => {
+    const origins = new Map([
+      ['ui.button.background', ['button.json']],
+      ['ui.button.color', ['button.json']],
+      ['ui.button-small.paddingBlock', ['small.json']],
+    ]);
+    const out = await toghen('@toghen mixins;', { origins }, doc(defaultButton(), small));
+    assert.deepEqual(out.warnings, []);
+  });
+});
+
+describe("a group's $root", () => {
+  it('has the custom property of its group, and leaves the mixin of the tokens beside it as it is', async () => {
+    const tag = {
+      $root: color('{color.accent}'),
+      background: color('{color.paper}'),
+      hover: { $root: color('{color.strong}'), background: color('{color.ink}') },
+    };
+    const origins = new Map([
+      ['ui.tag.$root', ['a.json']],
+      ['ui.tag.background', ['b.json']],
+    ]);
+    const out = await toghen(
+      '@toghen contexts; @toghen mixins; a { color: t(ui.tag.$root); }',
+      { onUnresolved: 'throw', origins },
+      doc(defaultButton(), { tag }),
+    );
+    const css = norm(out.css);
+    assert.match(css, /--ui-tag: #1a66e6;/);
+    // the mixin holds no property for it, so the read of the author is what follows the part
+    assert.equal(
+      body(out.css, '--ui-tag'),
+      '--_ui-tag: initial; --_ui-tag-background: initial; background: var(--_ui-tag-background, var(--ui-tag-background, #ffffff)); @contents; ' +
+        '&:where(:hover) { --_ui-tag: var(--ui-tag-hover, #144fbd); --_ui-tag-background: var(--ui-tag-hover-background, #1a1a1a) }',
+    );
+    assert.match(css, /a \{ color: var\(--_ui-tag, var\(--ui-tag, #1a66e6\)\) \}/);
+    assert.deepEqual(out.warnings, []);
   });
 });
 
