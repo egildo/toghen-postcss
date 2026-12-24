@@ -494,6 +494,37 @@ describe('a token one modifier changes and a second gives back', () => {
     }
   });
 
+  it("is warned of under 'var' in a context where the later modifier only changes what it refers to", async () => {
+    // compact gives `line` what `ink` has by default; dim gives `line` itself, and dark only `ink`, which the text in its block follows
+    const line = (dim: object) =>
+      two(
+        { ink: ink(0.2), line: { $type: 'color', $value: '{ink}' } },
+        {},
+        { line: { $value: srgb(0.2) } },
+        { theme: { contexts: { light: [], dark: [{ ink: { $value: srgb(1) } }], dim: [dim] } } as unknown as Contexts },
+        ['density', 'theme'],
+      );
+    const both = await warnings(line({ line: { $value: srgb(0) } }), { references: 'var' });
+    assert.deepEqual(both, [said('--line changes', CHAINED)]);
+  });
+
+  it('is warned of where the other modifier alone changes nothing, and the two together do', async () => {
+    // compact refers `t` to `rule`, which has the value `t` has by default; dark changes `rule`, and dim writes `t` for the theme
+    const document = two(
+      { t: ink(0.2), rule: ink(0.2) },
+      { rule: { $value: srgb(0) } },
+      { t: { $value: '{rule}' } },
+      {
+        theme: { contexts: { light: [], dark: [{ rule: { $value: srgb(0) } }], dim: [{ t: { $value: srgb(1) } }] } } as unknown as Contexts,
+      },
+      ['density', 'theme'],
+    );
+    assert.deepEqual(await warnings(document), [said('--t changes', CHAINED)]);
+    // the chain that it names says what more it needs, and then nothing is left to say
+    assert.match((await warnings(document, { bind: 'chain' })).join(), /references: 'var'/);
+    assert.deepEqual(await warnings(document, { bind: 'chain', references: 'var' }), []);
+  });
+
   it("is warned of under 'resolve' for a token that only refers to it, and under 'var' for the token itself alone", async () => {
     const document = two(
       { t: ink(0.2), copy: { $type: 'color', $value: '{t}' } },

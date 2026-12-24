@@ -1572,8 +1572,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       const { owner, rest } = ownerOf(who);
       const ref = referencePath(owner);
       let on: ReturnType<typeof resolver.dependsOn>;
+      let links: NonNullable<TokenContexts['chains']['$value']>['links'];
       try {
         on = resolver.dependsOn(ref);
+        links = resolver.contextsOf(ref).chains.$value?.links ?? [];
       } catch (err) {
         // Not a token of the resolver's document (one added by hand): nothing to say about it.
         if (err instanceof PathNotFoundError) continue;
@@ -1597,11 +1599,14 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         for (const [j, writer] of modifiers.entries()) {
           if (!names.includes(writer.name)) continue;
           const pairs = [writer, silent].filter((m) => getLightDark(m)).length;
-          // Two pairs are taken together already; and of two that give the token itself, the later wins, and its block does.
-          if (pairs === 2 || (references === 'var' && i < j && on.direct.includes(writer.name))) continue;
+          if (pairs === 2) continue; // taken together already
+          // Under 'var', in a context where the later of the two gives the token itself, its block has the text that wins.
+          const steps = references === 'var' && i < j ? links.find((link) => link.modifier === writer.name)?.steps : undefined;
           const lost = spelled(writer).some((context) => {
+            const step = steps?.[context];
+            if (step && 'value' in step && !step.base) return false;
             const alone = at({ [writer.name]: context });
-            return alone !== usual && back.some((b) => at({ [writer.name]: context, [silent.name]: b }) !== alone);
+            return back.some((b) => at({ [writer.name]: context, [silent.name]: b }) !== alone);
           });
           if (!lost) continue;
           const advice =
