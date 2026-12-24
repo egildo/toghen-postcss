@@ -256,6 +256,27 @@ describe('@toghen contexts', () => {
   });
 });
 
+describe("a context named 'default'", () => {
+  it('is read by its name where another context is the default', async () => {
+    const d = doc(DENSITY);
+    (d.modifiers as any).density = {
+      default: 'high',
+      contexts: { high: [], default: [{ gap: { $value: px(4) } }] },
+      ...DENSITY,
+    };
+    const out = await run('@toghen contexts ds.gap; a { margin: t(ds.gap, density=default); padding: t(ds.gap); }', d);
+    assert.equal(
+      out.css,
+      ":root { --gap: 8px; } [data-density='high'] { --gap: 8px; } [data-density='default'] { --gap: 4px; } a { margin: 4px; padding: var(--gap, 8px); }",
+    );
+    // the only modifier: the mode has the context's name alone
+    delete (d.modifiers as any).theme;
+    (d.resolutionOrder as any).splice(1, 1);
+    const alone = await run('@toghen contexts ds.gap; a { margin: t(ds.gap, default); padding: t(ds.gap); }', d);
+    assert.equal(alone.css, out.css);
+  });
+});
+
 describe('@toghen contexts — the order of the modifiers', () => {
   // Declared density first, applied theme first: the cascade follows the order modifiers win in; a list, the declared order.
   const declaredOtherwise = (): ResolverDocument => {

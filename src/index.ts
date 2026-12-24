@@ -1996,19 +1996,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       depends.set(lookup, on);
       const type = typeOf(lookup);
       const isBlock = BLOCK_TYPES.has(type ?? '');
-      const unfactored = about.nonFactorable.find((n) => n.property === '$value');
-      // A text style, and a member with a property of its own, is never a chain (a token that cannot be chained gets its note below).
-      const unsaid = (isBlock || !unfactored) && looseIn(lookup, about.chains.$value, isBlock, on);
+      // A text style, and a member with a property of its own, is never a chain.
+      const unsaid = looseIn(lookup, about.chains.$value, isBlock, on);
       if (isBlock) continue;
 
-      if (unfactored) {
-        const contexts = unfactored.involved.filter((i) => i.context !== undefined);
-        notes.push(
-          `[@toghen/postcss] Cannot chain "${lookup}" ($value): ${unfactored.detail} Modifiers: ${[...new Set(contexts.map((i) => i.entry))].join(', ')}. Contexts: ${contexts.map((i) => `${i.entry}=${i.context}`).join(', ')}. Written as resolved values, bound early: the later block wins whole where its modifiers are set on different elements.`,
-        );
-        early.add(lookup);
-        continue;
-      }
       const chain = about.chains.$value && { ...about.chains.$value, links: about.chains.$value.links };
       if (!chain || (chain.links.length === 0 && !unsaid)) continue;
 
@@ -2182,9 +2173,13 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       }));
   }
 
-  /** Whether a token asks its group's mixin not to write it (`$extensions["com.toghen"].css.write: false`). */
+  /**
+   * Whether its group's mixin leaves a token out: it asks for that (`$extensions["com.toghen"].css.write: false`), or it is
+   * the group's `$root`, which has the name of the group and so of no property.
+   */
   function unwritten(lookup: string, mode: string | undefined): boolean {
     const [name, ...rest] = lookup.split('.');
+    if (rest[rest.length - 1] === '$root') return true;
     return system.getCollection(name)?.getToken(rest.join('.'), mode)?.$extensions?.['com.toghen']?.css?.write === false;
   }
 

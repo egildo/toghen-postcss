@@ -32,6 +32,9 @@ function world(sources: object, modifiers: Record<string, ReturnType<typeof modi
   } as ResolverDocument;
 }
 
+/** The declarations of the block under a selector. */
+const block = (css: string, selector: string) => css.split(`${selector} { `)[1].split(' }')[0].split('; ');
+
 const flat = (css: string) => css.replace(/\s+/g, ' ').trim();
 
 async function run(
@@ -363,22 +366,21 @@ describe("bind: 'chain' with registerProperties", () => {
 });
 
 describe("bind: 'chain' — not chained", () => {
-  // `card` has its blur overridden by density alone: the resolver merges the partial onto the whole shadow beneath it.
-  const partial = () =>
+  const shadow = (blur: number) => ({ color: srgb(0, 0, 0), offsetX: px(0), offsetY: px(4), blur: px(blur) });
+  const card = (compact: object) =>
     world(
-      { card: { $type: 'shadow', $value: { color: srgb(0, 0, 0), offsetX: px(0), offsetY: px(4), blur: px(4) } } },
-      {
-        density: modifier('density', 'regular', { regular: null, compact: { card: { $value: { blur: px(2) } } } }),
-      },
+      { card: { $type: 'shadow', $value: shadow(4) } },
+      { density: modifier('density', 'regular', { regular: null, compact: { card: { $value: compact } } }) },
     );
 
-  it('writes a token whose context overrides part of a composite as without the option, and warns', async () => {
-    const without = await run('@toghen contexts ds;', partial(), { references: 'var' });
-    const out = await run('@toghen contexts ds;', partial(), CHAIN);
+  it('writes a composite that one context gives again whole as without the option, and says nothing', async () => {
+    const without = await run('@toghen contexts ds;', card(shadow(2)), { references: 'var' });
+    const out = await run('@toghen contexts ds;', card(shadow(2)), CHAIN);
     assert.equal(out.raw, without.raw);
-    assert.deepEqual(out.warnings, [
-      '[@toghen/postcss] Cannot chain "ds.card" ($value): $value of "card" is overridden in part: an object merged onto the object beneath it differs from the incoming object alone. Modifiers: density. Contexts: density=compact. Written as resolved values, bound early: the later block wins whole where its modifiers are set on different elements.',
-    ]);
+    assert.match(out.css, /\[data-density='compact'\] \{ --card: 0px 4px 2px #000000 \}/);
+    assert.deepEqual(out.warnings, []);
+    // one given in part never reaches the plugin
+    await assert.rejects(run('@toghen contexts ds;', card({ blur: px(2) }), CHAIN), /color is required/);
   });
 
   it('writes a token as without the option under references: resolve when it refers to a token that moves, and warns instead of the two-modifier warning', async () => {
@@ -415,6 +417,33 @@ describe("bind: 'chain' — not chained", () => {
     assert.match(out.css, /\[data-tone='neutral'\] \{ --x--tone: initial; --x: var\(--x--tone, var\(--x--scheme\)\) \}/);
     assert.match(out.css, /\[data-scheme='dark'\] \{ --x--scheme: #aa0000; --x: var\(--x--tone, var\(--x--scheme\)\) \}/);
   });
+
+  it('writes no value for an inherited token where the one it comes from has none, whatever the options', async () => {
+    // `kit.x` exists in dark alone, and `small` inherits it; `loud` gives `small.y` a value of its own
+    const d = world(
+      { kit: { w: color(srgb(17, 17, 17)) }, small: { $extends: '{kit}' } },
+      {
+        scheme: modifier('scheme', 'light', { light: null, dark: { kit: { x: color(srgb(170, 0, 0)), y: color(srgb(0, 170, 0)) } } }),
+        tone: modifier('tone', 'neutral', { neutral: null, loud: { small: { y: color(srgb(0, 0, 170)) } } }),
+      },
+    );
+    for (const references of ['var', 'resolve'] as const) {
+      for (const bind of ['chain', undefined] as const) {
+        const { css } = await run('@toghen contexts ds;', d, { references, bind });
+        const said = `${references} ${bind}: ${css}`;
+        // nothing of it in the defaults but, in a chain, the reference to a property the defaults leave out too
+        const root = block(css, ':root');
+        assert.ok(!root.some((w) => /^--(kit|small)-x:|^--kit-y:/.test(w)), said);
+        const y = root.find((w) => w.startsWith('--small-y:'));
+        assert.equal(y, bind && references === 'var' ? '--small-y: var(--small-y--tone, var(--kit-y))' : undefined, said);
+        const dark = block(css, "[data-scheme='dark']");
+        assert.ok(dark.includes('--kit-x: #aa0000'), said);
+        assert.ok(dark.includes(references === 'var' ? '--small-x: var(--kit-x)' : '--small-x: #aa0000'), said);
+        assert.ok(!block(css, "[data-tone='loud']").some((w) => w.startsWith('--small-x')), said);
+        assert.doesNotMatch(css, /undefined|null|object Object|toghen\(/);
+      }
+    }
+  });
 });
 
 // A text style and a composite's members get properties of their own, and those are never chained.
@@ -428,8 +457,6 @@ describe("bind: 'chain' — text styles and members", () => {
   const BLUE = srgb(0, 0, 255);
   const said = (token: string, at: string, modifiers = 'theme, density') =>
     `[@toghen/postcss] Cannot chain "${token}" (${at}): only a token's own property is chained, not a text style or a member of a composite. Modifiers: ${modifiers}. Each block writes it whole, bound early: where two of them apply, one wins whole.`;
-  /** The declarations of the block under a selector. */
-  const block = (css: string, selector: string) => css.split(`${selector} { `)[1].split(' }')[0].split('; ');
 
   it('writes a member that is a reference in the blocks of every modifier that changes it', async () => {
     // `t` and `lead` are references under scheme=dark, to tokens that contrast varies: at the defaults, contrast changes neither

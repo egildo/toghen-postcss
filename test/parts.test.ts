@@ -386,6 +386,83 @@ describe("a part's mixin", () => {
   });
 });
 
+describe('a group that extends another', () => {
+  const small = {
+    'button-small': { $extends: '{ui.button}', paddingBlock: { $type: 'dimension', $value: rem(0.25) } },
+  };
+
+  it('has the inherited tokens and parts in its mixin, and re-points its own', async () => {
+    for (const references of ['resolve', 'var'] as const) {
+      const out = await toghen('@toghen contexts; @toghen mixins;', { onUnresolved: 'throw', references }, doc(defaultButton(), small));
+      const written = (token: string, literal: string) => (references === 'var' ? `var(--ui-button-${token})` : literal);
+      const css = norm(out.css);
+      assert.ok(css.includes(`--ui-button-small-background: ${written('background', '#1a66e6')};`), css);
+      assert.ok(css.includes(`--ui-button-small-hover-background: ${written('hover-background', '#144fbd')};`), css);
+      assert.ok(css.includes('--ui-button-small-padding-block: 0.25rem;'), css);
+      const mixin = body(out.css, '--ui-button-small')!;
+      assert.ok(mixin.includes('--_ui-button-small-background: initial; '), mixin);
+      assert.ok(
+        mixin.includes(
+          `background: var(--_ui-button-small-background, var(--ui-button-small-background, ${written('background', '#1a66e6')}))`,
+        ),
+        mixin,
+      );
+      assert.ok(
+        mixin.includes(
+          `&:where(:hover) { --_ui-button-small-background: var(--ui-button-small-hover-background, ${written('hover-background', '#144fbd')}) }`,
+        ),
+        mixin,
+      );
+      // as many rules as the group it extends
+      assert.equal(mixin.split('&:where(').length, body(out.css, '--ui-button')!.split('&:where(').length);
+      // dark changes a colour both read, so its block has the inherited token of each
+      const dark = css.split("[data-theme='dark'] { ")[1].split(' }')[0];
+      assert.ok(dark.includes(`--ui-button-small-hover-background: ${written('hover-background', '#1a1a1a')}`), dark);
+      assert.doesNotMatch(css, /object Object|toghen\(/);
+      assert.deepEqual(out.warnings, []);
+    }
+  });
+
+  it('is not said to mix the tokens of two files: an inherited token is written in none', async () => {
+    const origins = new Map([
+      ['ui.button.background', ['button.json']],
+      ['ui.button.color', ['button.json']],
+      ['ui.button-small.paddingBlock', ['small.json']],
+    ]);
+    const out = await toghen('@toghen mixins;', { origins }, doc(defaultButton(), small));
+    assert.deepEqual(out.warnings, []);
+  });
+});
+
+describe("a group's $root", () => {
+  it('has the custom property of its group, and leaves the mixin of the tokens beside it as it is', async () => {
+    const tag = {
+      $root: color('{color.accent}'),
+      background: color('{color.paper}'),
+      hover: { $root: color('{color.strong}'), background: color('{color.ink}') },
+    };
+    const origins = new Map([
+      ['ui.tag.$root', ['a.json']],
+      ['ui.tag.background', ['b.json']],
+    ]);
+    const out = await toghen(
+      '@toghen contexts; @toghen mixins; a { color: t(ui.tag.$root); }',
+      { onUnresolved: 'throw', origins },
+      doc(defaultButton(), { tag }),
+    );
+    const css = norm(out.css);
+    assert.match(css, /--ui-tag: #1a66e6;/);
+    // the mixin holds no property for it, so the read of the author is what follows the part
+    assert.equal(
+      body(out.css, '--ui-tag'),
+      '--_ui-tag: initial; --_ui-tag-background: initial; background: var(--_ui-tag-background, var(--ui-tag-background, #ffffff)); @contents; ' +
+        '&:where(:hover) { --_ui-tag: var(--ui-tag-hover, #144fbd); --_ui-tag-background: var(--ui-tag-hover-background, #1a1a1a) }',
+    );
+    assert.match(css, /a \{ color: var\(--_ui-tag, var\(--ui-tag, #1a66e6\)\) \}/);
+    assert.deepEqual(out.warnings, []);
+  });
+});
+
 describe('the polyfill expands the nesting', () => {
   const system = () => new Resolver(doc()).resolveContextsToDesignSystem();
   const APPLY = '.tg-button { display: inline-flex; @apply --ui-button; }';
