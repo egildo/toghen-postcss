@@ -42,7 +42,12 @@ const doc: ResolverDocument = {
             },
             odd: { $value: ['3Dumb', 'Dot.Name', 'Say "Hi"', 'Zeta'] },
             keywords: { $value: ['inherit', 'initial', 'unset', 'revert', 'revert-layer', 'default', 'Zeta'] },
+            escapes: { $value: ['Alpha Beta\\', 'Say \\"Hi\\"', 'Alpha\nBeta', 'Alpha\r\fBeta', 'serif'] },
             alias: { $value: '{font.spaced}' },
+            comma: { $value: ['Alpha, Beta', 'serif'] },
+            stack: { $value: ['{font.spaced}', 'serif'] },
+            nested: { $value: ['Zeta', '{font.array}', 'serif'] },
+            inText: { $value: '"{font.single}", serif' },
           },
           text: {
             $type: 'typography',
@@ -50,6 +55,7 @@ const doc: ResolverDocument = {
             list: { $value: text(['Alpha Beta', 'Zeta', 'sans-serif']) },
             plain: { $value: text(['Zeta', 'sans-serif']) },
             ref: { $value: text('{font.array}') },
+            nested: { $value: text(['{font.array}', 'serif']) },
           },
         },
       ],
@@ -88,6 +94,13 @@ describe('a family name is quoted when it has a space', () => {
     assert.equal(await fontFamily('ds.font.odd'), 'var(--font-odd, "3Dumb", "Dot.Name", "Say \\"Hi\\"", Zeta)');
   });
 
+  it('escapes a backslash and a line break, which a CSS string cannot hold as they are', async () => {
+    const css = await run(':root { @toghen declare ds.font.escapes; }');
+    // The written text: PostCSS reads a raw line break in a string back without a word, and a browser drops the declaration.
+    assert.equal(css, String.raw`:root { --font-escapes: "Alpha Beta\\", "Say \\\"Hi\\\"", "Alpha\a Beta", "Alpha\d \c Beta", serif; }`);
+    assert.equal(postcss.parse(css).toString(), css);
+  });
+
   it('quotes a reserved keyword taken as a whole name', async () => {
     assert.equal(
       await fontFamily('ds.font.keywords'),
@@ -104,6 +117,15 @@ describe('the same spelling in every place a family is written', () => {
   it('a typography member read on its own', async () => {
     assert.equal(await fontFamily('ds.text.list.fontFamily'), 'var(--text-list-font-family, "Alpha Beta", Zeta, sans-serif)');
     assert.equal(await fontFamily('ds.text.ref.fontFamily'), 'var(--text-ref-font-family, "Alpha Beta", Zeta, sans-serif)');
+  });
+
+  it('one name read by its index, of a family token and of a typography member: a name, not a list', async () => {
+    assert.equal(await fontFamily('ds.font.odd.0'), '"3Dumb"');
+    assert.equal(await fontFamily('ds.font.comma.0'), '"Alpha, Beta"');
+    assert.equal(await fontFamily('ds.font.array.2'), 'sans-serif');
+    assert.equal(await fontFamily('ds.text.list.fontFamily.0'), '"Alpha Beta"');
+    assert.equal(await fontFamily('ds.text.ref.fontFamily.0'), '"Alpha Beta"');
+    assert.equal(await run('p { font-family: toghen(ds.font.stack.0); }', { references: 'var' }), 'p { font-family: var(--font-spaced); }');
   });
 
   it('the font shorthand, read and declared', async () => {
@@ -138,5 +160,19 @@ describe('the same spelling in every place a family is written', () => {
       await run('p { font-family: toghen(ds.font.alias); }', { references: 'var' }),
       'p { font-family: var(--font-alias, var(--font-spaced)); }',
     );
+  });
+
+  it('a list kept with a reference to another list does not repeat that list', async () => {
+    const kept = (css: string, more: Partial<ToghenPluginOptions> = {}) => run(css, { references: 'var', ...more });
+    assert.equal(await kept(':root { @toghen declare ds.font.nested; }'), ':root { --font-nested: Zeta, var(--font-array), serif; }');
+    assert.match(await kept(':root { @toghen declare ds.text.nested; }'), /--text-nested-font-family: var\(--font-array\), serif;/);
+    assert.equal(
+      await kept(':root { @toghen declare ds.text.nested; }', { typography: 'font' }),
+      ':root { --text-nested: 400 1rem/1.5 var(--font-array), serif; }',
+    );
+    // an index counts in the list as it is read, where the names are the other list's own
+    const names = await kept('p { a: t(font.nested.1); b: t(font.nested.3); c: t(font.nested.4); d: t(text.nested.fontFamily.3); }');
+    assert.equal(names, 'p { a: "Alpha Beta"; b: sans-serif; c: serif; d: serif; }');
+    assert.equal(await kept('p { a: t(font.inText.0); b: t(font.inText.1); }'), 'p { a: Zeta; b: serif; }');
   });
 });

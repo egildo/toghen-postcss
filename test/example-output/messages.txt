@@ -41,10 +41,10 @@
     [@toghen/postcss] Cannot read "surface.raised": "as rem" is retired or unknown: the only form is value.
 
 @toghen contexts ds as value;
-    [@toghen/postcss] Cannot read "ds": contexts, mixins and declare take no form; the composites option says how a composite is declared.
+    [@toghen/postcss] Cannot read "ds": contexts, mixins, spellings and declare take no form; the composites option says how a composite is declared.
 
 .a { @toghen declare ds.space as value; }
-    [@toghen/postcss] Cannot read "ds.space": contexts, mixins and declare take no form; the composites option says how a composite is declared.
+    [@toghen/postcss] Cannot read "ds.space": contexts, mixins, spellings and declare take no form; the composites option says how a composite is declared.
 
 .a { x: t(text.default); }   (option tokenLayer: 'tokens')
     [@toghen/postcss] The option "tokenLayer" is retired and ignored: nothing replaces it. t(path) writes var(--name, literal) everywhere, in any layer.

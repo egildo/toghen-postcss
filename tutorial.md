@@ -6,7 +6,7 @@ The output blocks are golden files from [test/example-output](./test/example-out
 
 ## 1. Load the start document
 
-Copy the files of [the running example](https://codeberg.org/Toghen/lib/src/branch/main/example/) into `tokens/`. The tutorial starts from [tutorial/start.resolver.json](https://codeberg.org/Toghen/lib/src/branch/main/example/tutorial/start.resolver.json): a button with no parts, and a vocabulary with no axes. Load it as the example test does.
+Copy the files of [the running example](https://codeberg.org/Toghen/lib/src/branch/main/example/) into `tokens/`. Once step 2 has installed `@toghen/lib`, they are also in `node_modules/@toghen/lib/example/`. The tutorial starts from [tutorial/start.resolver.json](https://codeberg.org/Toghen/lib/src/branch/main/example/tutorial/start.resolver.json): a button with no parts, and a vocabulary with no axes. Load it as the example test does.
 
 ```js
 // tokens/system.js
@@ -21,11 +21,13 @@ export const system = new Resolver(document).resolveContextsToDesignSystem();
 
 ## 2. Set up the build
 
-Toghen writes the mixins that the polyfill expands, so Toghen comes first. `@csstools/postcss-mixins` is your dependency, not the plugin's: the plugin does not depend on it, so you list it yourself.
+Toghen writes the mixins that the polyfill expands, so Toghen comes first. `@csstools/postcss-mixins` is your dependency, not the plugin's: the plugin does not depend on it, so you list it yourself. `postcss-cli` gives the command that runs the build.
 
 ```sh
-pnpm add -D @toghen/postcss @toghen/lib @csstools/postcss-mixins postcss
+pnpm add -D @toghen/postcss @toghen/lib @csstools/postcss-mixins postcss postcss-cli
 ```
+
+`tokens/system.js` and `postcss.config.js` are ES modules, so set `"type": "module"` in your `package.json`.
 
 ```js
 // postcss.config.js
@@ -41,7 +43,7 @@ export default {
 Build `styles/app.css` into `dist/app.css`. The output keeps native CSS nesting, which current browsers read.
 
 ```sh
-postcss styles/app.css -o dist/app.css
+pnpm exec postcss styles/app.css -o dist/app.css
 ```
 
 ## 3. Declare the modifiers
@@ -127,7 +129,7 @@ Put `@toghen mixins;` at the top of the stylesheet, outside any layer. A mixin h
 @toghen mixins;
 ```
 
-Toghen writes one `@mixin` per group, named after the group's path. The `@contents` line in a group's mixin is where a block given to `@apply` lands, between the group's declarations and its parts; the [guide](./guide.md#place-a-declaration-between-the-rest-and-the-parts) shows it.
+Toghen writes one `@mixin` per group, named after the group's path. The `@contents` line in a group's mixin is where a block given to `@apply` lands, between the group's declarations and its parts; the [guide](./guide.md#place-a-declaration-between-the-rest-and-the-parts) shows it. The polyfill reads these definitions and removes them, so you do not find them in `dist/app.css`. This is what Toghen hands to it:
 
 ```css
 @mixin --type-label {

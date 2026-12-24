@@ -70,7 +70,7 @@ The mode that a read uses when it names none. It is also the mode of the fallbac
 | `'throw'` | Stops the build at that node with a PostCSS error (see [Errors](#errors)). |
 | `'ignore'` | Leaves the call or declaration as written, with no message. |
 
-Two warnings ignore this option and are always warnings: the warning that a property changes under two modifiers, and the chain notes. See [Messages](#messages).
+Three warnings ignore this option and are always warnings: that a property changes under two modifiers, the chain notes, and that a mixin [mixes tokens of several files](#origins). Two failures ignore it too and always stop the build: two mixins of one name, and two spellings of one name. See [Messages](#messages).
 
 ### `references`
 
@@ -105,6 +105,8 @@ Under `'font'`, the shorthand writes its members in this order: the font style w
 ```
 
 A family name is quoted when it has a space, starts with a digit, holds punctuation, or is a CSS-wide keyword such as `inherit`. A generic family (`serif`, `sans-serif`, `monospace` and the other CSS generic names) and a single identifier stay bare. A family written as one string with commas is split by lib's [`fontFamilyNames`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#fontfamilynames), and each name is quoted on its own.
+
+A double quote, a backslash and a line break in a name are escaped, so write the plain name in the token file. One name read by its index, `t(type.label.fontFamily.1)`, is quoted as it is in the list. A list that refers to another list keeps the reference in its place under `references: 'var'`, as `var(--font-base), serif`. An index counts in the resolved list, with the other list's names in it.
 
 ### `composites`
 
@@ -169,7 +171,7 @@ Default: `false`.
 
 ### `bind`
 
-With `'chain'`, `@toghen contexts` writes a token that more than one modifier changes as a chain. Each modifier that changes it gets a link property, and the token's own property composes the links, so that modifiers set on different elements combine as the resolver combines them. The collection must be built from a resolver document. A token that changes under one modifier only needs no chain, and is written as before. A token the plugin cannot chain is written as resolved values, with a warning that says why. Without the option, and with `references: 'resolve'`, a token that two modifiers change is written as resolved values, and the plugin warns. Default: unset.
+With `'chain'`, `@toghen contexts` writes a token that more than one modifier changes as a chain. Each modifier that changes it gets a link property, and the token's own property composes the links, so that modifiers set on different elements combine as the resolver combines them. The collection must be built from a resolver document. A token that changes under one modifier only needs no chain, and is written as before. A token the plugin cannot chain is written as resolved values, with a warning that says why. A text style, and the property of a member (`--card-border-color`), is never chained. With `references: 'var'`, a member that is one reference in every context is written in the blocks of every modifier that changes its value, and combines as the token does; one that two modifiers change in any other way gets a warning. With `references: 'resolve'`, a member that two modifiers change gets a warning too, also where one of them only gives it back as it is by default. Without the option, and with `references: 'resolve'`, a token that two modifiers change is written as resolved values, and the plugin warns. Default: unset.
 
 ---
 
@@ -198,6 +200,10 @@ A path has a property when it is a whole token other than a typography token und
 
 A declaration that would read its own property gets the literal, so `--a: t(a)` cannot point at itself.
 
+A part re-points a composite whole. With a border in `button` and another in its `hover` part, `t(button.border)` follows the part, and `t(button.border.width)` keeps the width at rest.
+
+A read in `@property` or `@font-face` writes the same `var()` as in a rule. CSS allows no `var()` there, so write `t(path as value)`.
+
 The fallback of `var(--name, fallback)` is the token's value as [`references`](#references) writes it: the literal under `'resolve'`, and under `'var'` the `var()` of the reference's first hop, `var(--hue-soft-bg, var(--palette-orange-100))`. A token whose value is no reference gets its literal either way.
 
 For these four declarations, `t(text.default)`, `t(surface.raised as value)`, `t(surface.accent, theme=dark)` and `t(type.label.fontSize)`, the plugin writes:
@@ -220,10 +226,11 @@ A failed read goes through `onUnresolved`. See [Messages for reads](#messages-fo
 ### `@toghen contexts`
 
 ```css
+@toghen contexts;
 @toghen contexts path;
 ```
 
-Placed at the top of the stylesheet, or inside a named `@layer`. Inside a rule it is refused. It writes:
+Placed at the top of the stylesheet, or inside a named `@layer`. Inside a rule it is refused. With no path it writes the whole collection, when the system has one. It writes:
 
 1. The defaults: every token under the path, under `rootSelector`. Each modifier is at its default.
 2. For each modifier, in resolution order, one block per context that has a selector or an at-rule. The block holds the tokens that modifier changes, with that context's value. The default context gets a block too, unless it shares its spelling with another context. A context block with nothing to change is left out.
@@ -232,7 +239,7 @@ A modifier's spelling comes from its `$extensions["com.toghen"].css` member: a `
 
 Inside a named layer, the plugin writes an order statement first, naming the layers `defaults`, then each modifier's name, in resolution order. Each block then sits in a sublayer named for its modifier, and the defaults in the `defaults` sublayer. A modifier's name that is no identifier is escaped, as in a mixin's name, and a leading digit too: `a.b` is written `a\.b`, and `2x` is written `\32 x`. CSS keeps the first order statement of a layer, so a second `@toghen contexts` in the same layer must give the same order. An anonymous layer is written flat, like the top level.
 
-A modifier written with `light-dark()` (a `lightDark` member in its CSS spelling; see [lib's `getLightDark`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#getlightdarkmodifier-lightdark--undefined) for the shape) gets no block, no sublayer and no error for a missing spelling. Each token it varies is written in the defaults as `light-dark(<value in the light context>, <value in the dark context>)`; a token that is the same text in both stays plain. A token with a value in one context only has no pair: in the default context it is written plain, as a block would leave it, and in the other it is reported. Only colours can be paired. The plugin writes no `color-scheme`: the app sets it, and without one the light side shows. Under `descriptions: 'comment'` the modifier's description is written before the first pair. The modifier keeps its place in the layer order statement. A token it varies must not be varied by another modifier's block, and `bind: 'chain'` is refused with it; see [Messages for contexts](#messages-for-contexts).
+A modifier written with `light-dark()` (a `lightDark` member in its CSS spelling; see [lib's `getLightDark`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#getlightdarkmodifier-lightdark--undefined) for the shape) gets no block, no sublayer and no error for a missing spelling. Each token it varies is written in the defaults as `light-dark(<value in the light context>, <value in the dark context>)`; a token that is the same text in both stays plain. A token with a value in one context only has no pair: in the default context it is written plain, as a block would leave it, and in the other it is reported. Only colours can be paired. The plugin writes no `color-scheme`: the app sets it, and without one the light side shows. Under `descriptions: 'comment'` the modifier's description is written before the first pair. The modifier keeps its place in the layer order statement. A token it varies must not be varied by another modifier's block, and `bind: 'chain'` is refused with it; see [Messages for contexts](#messages-for-contexts). Where two modifiers written with `light-dark()` vary one token, the pair of the later one is written, and nothing is reported.
 
 Where two modifiers change one property and `references` is `'resolve'`, the plugin warns that the later block's value wins whole. With `'var'`, the browser combines the two.
 
@@ -250,7 +257,7 @@ Placed at the top of the stylesheet, outside any rule and any layer. It takes a 
 | Mixin | Written for | Body |
 |---|---|---|
 | `--<path>` | A group whose direct tokens all have a CSS property name, or a group with no direct tokens and at least one part | First `--_<name>: initial` for every re-pointed token whose component it is (see below). Then one declaration per direct token, reading that token's property; a re-pointed token reads `var(--_<name>, var(--<name>, fallback))`. A typography token contributes its longhands (`'block'`) or its shorthand (`'font'`). Then `@contents`. Then the part mixins, in vocabulary order. |
-| `--<path>` | A part (a subgroup whose key is a vocabulary value) | For each token of the part: where the twin at rest is a token, the twin's local property `--_<name>` is set to the part's property. Where there is no twin, a token directly in the part sets its own property. Then the parts nested in it. No `@contents`. |
+| `--<path>` | A part (a subgroup whose key is a vocabulary value) | For each token of the part: where the twin at rest is a token, the twin's local property `--_<name>` is set to the part's property. Where there is no twin, a token directly in the part sets its own property. A typography token is taken member by member, so a letter spacing that the style at rest lacks is set in the part, or re-points the rest's own `letterSpacing` token where the group has one beside the style. Then the parts nested in it. No `@contents`. |
 | `--<path>` | A typography token | Its longhands (`'block'`) or its `font` shorthand (`'font'`). |
 | `--when-<modifier>-<context>` | Each context that has a selector or an at-rule; not for a modifier written with `light-dark()`, which gets a comment instead | Wraps `@contents` in the context's spelling. |
 
@@ -262,7 +269,7 @@ A group's mixin is written in document order, the group before its children. The
 - **`@contents`.** A block given to `@apply --<group> { … }` lands after the group's declarations and before its parts; with no block, nothing. See the [CSS Mixins draft](https://drafts.csswg.org/css-mixins-1/).
 - **Two paths, one name.** Two paths that give one mixin name, or a group whose name is a `--when-` mixin's, stop the build whatever `onUnresolved` says, and neither is written.
 - **An error inside one group.** A lib error while writing one top-level group goes through `onUnresolved` naming that group, its mixins are left out, and the other groups are written.
-- **Order in a pipeline.** The plugin writes this directive in its `Once` hook, so a mixins polyfill listed after it finds the definitions.
+- **Order in a pipeline.** The plugin writes this directive, and `@toghen spellings`, in its `Once` hook, so a mixins polyfill listed after it finds the definitions. One that a plugin listed later adds is [reported](#messages-shared-by-the-directives), and stays in the output.
 
 The when-mixin for the example's `theme` context `dark` is:
 
@@ -286,7 +293,7 @@ A group's mixin writes one rule for every part below it, at any depth, holding t
 |---|---|
 | No `&`, not an at-rule (`:hover`) | `&`, then the spelling inside `:where()`, as a nested rule (`&:where(:hover) { … }`) |
 | With `&` (`.card:where([data-variant='primary']) &`) | `&`, then the spelling inside `:where()`, where its own `&` still stands for the rule's selector (`&:where(.card:where([data-variant='primary']) &) { … }`) |
-| An at-rule (`@media (…)`) | Wraps the declarations in that at-rule |
+| An at-rule (`@media (…)`) | Wraps the declarations in that at-rule. It may run over several lines, as a context's may |
 
 Every part rule therefore weighs what the rule that applies the mixin weighs: `:where()` adds nothing, and neither does an at-rule. A spelling says when the part applies to the element itself; one whose subject is another element, such as `& > .icon`, would no longer reach that element once placed this way. Style a child with its own group, as in the [guide](./guide.md#style-a-part-that-lives-on-a-child). A part nested in a part is the chain of their spellings, the outer first: `button.selected.hover` is written `&:where([aria-pressed='true']) { &:where(:hover) { … } }`. A part's own mixin holds its declarations, then the rules of the parts below it.
 
@@ -322,6 +329,7 @@ Names follow `propertyName` for a group's path; axis, value, modifier and contex
 
 Placed inside a rule. It writes one custom property per token under the path: a whole collection, a group, or one token. Each property is named by `propertyName`, and its value is the one a read of that token writes.
 
+- The mode is all that follows the first comma, up to `from`. Its pairs are separated by a space, `theme=dark density=compact`: a second comma, or a second `from`, is refused with lib's message.
 - With no mode, or the default mode, and no `from`, it writes every token.
 - With another mode, it writes only the tokens whose resolved CSS differs from the base's. The base is the `from` mode, else `defaultMode`, else the collection's default.
 - A typography token follows `typography`. A composite follows `composites`.
@@ -372,6 +380,8 @@ Forms are refused. See [Messages for forms](#messages-for-forms).
 
 Both forms give the same output. A short form is recognised only where a function name can start: never after a letter, a digit, `-` or `_`. So `inset(`, `rect(`, `repeat(` and `format(` are left alone.
 
+CSS reads the name of an at-rule in any letter case, and so does the plugin: `@Toghen mixins` is `@toghen mixins`. The word after it, `mixins`, and the function names are read as written here, in lower case. A word in capitals is [reported](#messages-shared-by-the-directives).
+
 ---
 
 ## Generated names
@@ -420,7 +430,7 @@ The option messages come once per stylesheet. A `:toghen()` selector rule is lef
 
 ## Messages
 
-Plugin messages start with `[@toghen/postcss]`. Lib's text and the class text follow a colon inside them. Names in angle brackets stand for what is in the reader's file. Messages come through `onUnresolved` unless the table says it is always a warning. The messages for retired forms are in [Retired forms](#retired-forms).
+Plugin messages start with `[@toghen/postcss]`. Lib's text and the class text follow a colon inside them. Names in angle brackets stand for what is in the reader's file. Messages come through `onUnresolved` unless the table says that one is always a warning or always an error. The messages for retired forms are in [Retired forms](#retired-forms).
 
 A failure is reported once, at the declaration or directive that holds it. A directive reports a token once for each mode it cannot write it in; what the directive wrote is not read again.
 
@@ -430,7 +440,7 @@ A token that a mixin cannot read, such as a gradient in a group, is reported onc
 
 | Message | Cause | Fix |
 |---|---|---|
-| `Cannot resolve token "<path>" (mode: <mode>): <lib message>`, with the mode part left out when neither the call nor the options name a mode | The path does not exist, the collection does not exist, or the mode is not built. The lib message is `Token '<rest>' not found in collection '<name>' for mode '<mode>'.`, `Collection '<name>' not found.`, or `InvalidModeError: Mode '<mode>' was not built in collection '<name>'. …` | Correct the path: start it with the collection name, or leave the name out when the system has one collection. Build the mode. |
+| `Cannot resolve token "<path>" (mode: <mode>): <lib message>`, with the mode part left out when neither the call nor the options name a mode | The path does not exist or is empty (`t()`), the collection does not exist, or the mode is not built or is empty (`t(path,)`). The lib message is `Token '<rest>' not found in collection '<name>' for mode '<mode>'.`, `Collection '<name>' not found.`, or one that starts with `InvalidModeError: Mode '<mode>'` and says what is wrong: the mode was not built, the collection has no such mode, or a modifier has no such context. For an empty path the message is `the path is empty.` | Correct the path: start it with the collection name, or leave the name out when the system has one collection. Build the mode. |
 | `Cannot write token "<path>" (mode: <mode>): No CSS serialisation for a value of shape <keys>. …` | The token exists, and its value has no CSS spelling. Typically a typography token read whole under `'block'`, a gradient, or a stroke style. | Read its members (`t(<path>.fontSize)`), or set `typography: 'font'`. The full text of the class message is below. |
 | `Cannot read "<path>": as takes a form: the only form is value.` | `as` is followed by nothing. | Write `as value`, or remove `as`. |
 | `Cannot read "<path>": "as <form>" is retired or unknown: the only form is value.` | `as` is followed by a form other than `value`. | Write `as value`, or remove `as`. |
@@ -446,7 +456,7 @@ No CSS serialisation for a value of shape <keys>. Composite types the core resol
 
 | Message | Cause | Fix |
 |---|---|---|
-| `Cannot read "<path>": contexts, mixins and declare take no form; the composites option says how a composite is declared.` | A form follows the path of `@toghen contexts`, `@toghen mixins` or `@toghen declare`. | Remove the form. Choose a composite's spelling with `composites`. |
+| `Cannot read "<path>": contexts, mixins, spellings and declare take no form; the composites option says how a composite is declared.` | A form follows the path of a directive. | Remove the form. Choose a composite's spelling with `composites`. |
 
 ### Messages for contexts
 
@@ -474,8 +484,9 @@ These appear only with `bind: 'chain'`.
 | `Cannot write chains for "<path>": collection '<name>' was not built from a resolver document, so it cannot say which modifier a token falls through to. Build it with resolveContextsToDesignSystem(), or leave out bind: 'chain'.` | The collection was not built from a resolver document. | Build it with `resolveContextsToDesignSystem()`, or drop the option. |
 | `Cannot write the chain of "<token>": its <owner> property <prop> is also the property of <holder>. Rename one of them, or give propertyName an injective rule.` | A link, flag or guarded step has the same name as another property. | Rename a token, or give `propertyName` an injective rule. |
 | Warning, always a warning: `Cannot chain "<token>" ($value): <detail> Modifiers: …. Contexts: …. Written as resolved values, bound early: the later block wins whole where its modifiers are set on different elements.` | The resolver cannot factor the token's value by modifier. | Accept the early binding, or give each modifier its own token. |
-| Warning, always a warning: `Cannot chain "<token>": it refers to "<collection>.<target>", which depends on <modifiers>, and references: 'resolve' writes that value bound early. Use references: 'var'.` | The token refers to a token that another modifier changes, under `'resolve'`. | Use `references: 'var'`. |
-| Warning, always a warning: `"<token>" has no value where <modifier>=<context>. The head is written without a final fallback there.` | The token has no value in a context. | Give it a value in the default, or accept the missing fallback. |
+| Warning, always a warning: `Cannot chain "<token>": it refers to "<collection>.<target>", which depends on <modifiers>, and references: 'resolve' writes that value bound early. Use references: 'var'.` | Under `'resolve'`, the token refers to a token that another modifier changes. A token that only refers, such as `{surface.accent}`, gets this where one of the modifiers gives the value back as it is by default, and otherwise the warning that its property changes under them. | Use `references: 'var'`. |
+| Warning, always a warning: `Cannot chain "<token>" (<members>): only a token's own property is chained, not a text style or a member of a composite. Modifiers: …. Each block writes it whole, bound early: where two of them apply, one wins whole.` | More than one modifier changes these members, or what they refer to, and their text is not the same in every context. A modifier that gives a composite again changes each member that another one had changed, also those it leaves at their default. `$value` stands for a text style written as the `font` shorthand. Under `references: 'resolve'`, where the block of each of these modifiers writes the property, the warning that it changes under them is given instead. | Give the member a token of its own and refer to it under `references: 'var'`, so that token is chained. For a composite, reading the token whole also works. |
+| Warning, always a warning: `"<token>" has no value where <modifier>=<context>. The head is written without a final fallback there.` | The token has no value in a combination of contexts, which the message joins with `and`. | Give it a value in the default, or accept the missing fallback. |
 
 ### Messages for mixins
 
@@ -495,6 +506,7 @@ These appear only with `bind: 'chain'`.
 | `Cannot write the spellings of "<path>" inside a rule: a name is defined at the top of a stylesheet, and a rule cannot hold a definition. Put @toghen spellings at the top of the stylesheet, outside any rule or layer.` | The directive sits in a rule. | Move it to the top level. |
 | `Cannot write the spellings of "<path>" inside a layer: the polyfills ignore a definition in a layer. Put @toghen spellings at the top of the stylesheet, outside any rule or layer.` | The directive sits in a named layer. | Move it to the top level. |
 | `Cannot write the spellings of "<path>": the argument is a collection, and may be left out when the system has one.` | A path was given where a collection name is expected. | Name the collection, or leave the argument out. |
+| `Cannot write the spellings of "<path>": <lib message>` | Lib refuses a modifier's CSS spelling, for example `The CSS selector of context 'light' of modifier 'theme': selector must be a string.`, or a parts vocabulary: `Invalid parts vocabulary on the document root: expected an object of axes, each an object of value -> spelling string.` | Read the lib message. |
 | Error, always: `<a> and <b> are both written as @custom-selector <name>. Rename one of them, or give propertyName an injective rule.` (or `@custom-media`) | Two spellings give one name. | Rename an axis, a value, a modifier or a context. |
 
 ### Messages for declare
@@ -503,12 +515,16 @@ These appear only with `bind: 'chain'`.
 |---|---|---|
 | `Cannot declare "<path>" here: custom properties are declarations, and declarations need a rule to live in. Put @toghen declare inside a rule.` | The directive sits outside any rule. | Put it inside a rule. |
 | `Cannot declare "<path>" (mode: <mode>): it names no token.` The mode part is left out when the call names none. | The path matches no token. | Correct the path. |
-| `Cannot resolve token "<path>" (mode: <mode>): <lib message>` | The `from` mode, or the declared mode, is not built. | Build the mode, or correct its name. See [Messages for reads](#messages-for-reads). |
+| `Cannot resolve token "<path>" (mode: <mode>): <lib message>` | The `from` mode, or the declared mode, is not built, or the path is left out (`@toghen declare;`), and the message is `the path is empty.` | Build the mode, or correct its name; write the path. See [Messages for reads](#messages-for-reads). |
 
 ### Messages shared by the directives
 
 | Message | Cause | Fix |
 |---|---|---|
+| `Cannot write the <word>: name a collection. The name may be left out only when the system has exactly one.` | `@toghen contexts`, `@toghen mixins` or `@toghen spellings` stands without an argument, and the system has several collections. | Write the collection's name after the word, once for each collection. |
+| `Cannot read "@toghen": a word must follow it: contexts, mixins, spellings or declare.` | `@toghen` or `@t` stands alone. | Write the directive's word. |
+| `Cannot read "<directive>": the word is read in lower case: write "<word>".` | The word is in capitals, as in `@toghen Mixins`. | Write it in lower case. |
+| `Cannot write "<directive>": it was added to the stylesheet after the plugin had written its mixins and spellings. List the plugin that adds it, such as an import plugin, before @toghen/postcss.` | A `@toghen mixins` or `@toghen spellings` comes from a file that a plugin listed after this one imports. | List that plugin first. |
 | `"<a>" and "<b>" are both written as <prop>, and the later declaration wins. Rename one of them, or give propertyName an injective rule.` | Two paths give one property name within one directive's output. | Rename one of the tokens, or give `propertyName` an injective rule. |
 | `"<member>" is written as "<name>", which is not a CSS property mdn-data knows. It is written anyway: the data may lag CSS.` | A typography member's key is not a CSS property in the data the plugin has. | Nothing, if the property is current CSS. Otherwise rename the key. |
 | `"<token>" declares its member "<member>" as <prop>, which is also the property of the token "<holder>". The token wins; the member property is not written.` | A composite's member and a token of the same name give one property. | Rename the token or the member. |

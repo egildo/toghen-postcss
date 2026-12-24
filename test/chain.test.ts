@@ -417,6 +417,252 @@ describe("bind: 'chain' — not chained", () => {
   });
 });
 
+// A text style and a composite's members get properties of their own, and those are never chained.
+describe("bind: 'chain' — text styles and members", () => {
+  const text = (more: object = {}) => ({
+    $type: 'typography',
+    $value: { fontFamily: ['Alpha', 'serif'], fontSize: px(12), fontWeight: 400, lineHeight: 1.5, ...more },
+  });
+  const border = (tint: unknown, width = 1) => ({ $type: 'border', $value: { width: px(width), style: 'solid', color: tint } });
+  const RED = srgb(255, 0, 0);
+  const BLUE = srgb(0, 0, 255);
+  const said = (token: string, at: string, modifiers = 'theme, density') =>
+    `[@toghen/postcss] Cannot chain "${token}" (${at}): only a token's own property is chained, not a text style or a member of a composite. Modifiers: ${modifiers}. Each block writes it whole, bound early: where two of them apply, one wins whole.`;
+  /** The declarations of the block under a selector. */
+  const block = (css: string, selector: string) => css.split(`${selector} { `)[1].split(' }')[0].split('; ');
+
+  it('writes a member that is a reference in the blocks of every modifier that changes it', async () => {
+    // `t` and `lead` are references under scheme=dark, to tokens that contrast varies: at the defaults, contrast changes neither
+    const d = world(
+      {
+        y: color(srgb(17, 17, 17)),
+        t: color(srgb(170, 170, 170)),
+        gap: { $type: 'dimension', $value: px(1) },
+        lead: { $type: 'dimension', $value: px(9) },
+        card: { border: border('{t}') },
+        body: text({ fontSize: '{lead}' }),
+      },
+      {
+        scheme: modifier('scheme', 'light', { light: null, dark: { t: { $value: '{y}' }, lead: { $value: '{gap}' } } }),
+        contrast: modifier('contrast', 'normal', {
+          normal: null,
+          high: { y: { $value: srgb(34, 34, 34) }, gap: { $value: px(2) } },
+        }),
+      },
+    );
+    const out = await run('@toghen contexts ds;', d, CHAIN);
+    for (const selector of ["[data-scheme='dark']", "[data-contrast='normal']", "[data-contrast='high']"]) {
+      const written = block(out.css, selector);
+      assert.ok(written.includes('--card-border: 1px solid var(--t)'), selector);
+      assert.ok(written.includes('--card-border-color: var(--t)'), selector);
+      assert.ok(written.includes('--body-font-size: var(--lead)'), selector);
+      // a literal member is the same everywhere, so no block writes it
+      assert.ok(!written.some((w) => /--card-border-width|--body-font-weight/.test(w)), selector);
+    }
+    assert.deepEqual(out.warnings, []);
+  });
+
+  it('leaves a literal member that one modifier changes out of the blocks of another, which would undo it on one element', async () => {
+    const d = world(
+      { t: color(RED), lead: { $type: 'dimension', $value: px(12) }, card: { border: border('{t}') }, body: text({ fontSize: '{lead}' }) },
+      {
+        theme: modifier('theme', 'light', {
+          light: null,
+          dark: { card: { border: border('{t}', 3) }, body: text({ fontSize: '{lead}', fontWeight: 700 }) },
+        }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { t: { $value: BLUE }, lead: { $value: px(10) } } }),
+      },
+    );
+    const out = await run('@toghen contexts ds;', d, CHAIN);
+    const dark = block(out.css, "[data-theme='dark']");
+    assert.ok(dark.includes('--card-border-width: 3px') && dark.includes('--body-font-weight: 700'), out.css);
+    const compact = block(out.css, "[data-density='compact']");
+    assert.ok(compact.includes('--card-border-color: var(--t)') && compact.includes('--body-font-size: var(--lead)'), out.css);
+    assert.ok(!compact.some((w) => /--card-border-width|--body-font-weight/.test(w)), out.css);
+    // each member is right as it is: nothing to say
+    assert.deepEqual(out.warnings, []);
+  });
+
+  it('warns of a text style and of members that two modifiers change, always as a warning', async () => {
+    const d = world(
+      { body: text(), card: { border: border(srgb(17, 17, 17)) } },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { body: text({ fontWeight: 300 }), card: { border: border(RED) } } }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { body: text({ fontWeight: 700 }), card: { border: border(BLUE) } } }),
+      },
+    );
+    const out = await run('@toghen contexts ds;', d, { ...CHAIN, onUnresolved: 'throw' });
+    assert.match(out.css, /--card-border: var\(--card-border--density, var\(--card-border--theme, 1px solid #111111\)\)/);
+    assert.deepEqual(out.warnings, [said('ds.body', 'fontWeight'), said('ds.card.border', 'color')]);
+
+    // under the shorthand the style is one property, and it is the whole that both change
+    const short = await run('@toghen contexts ds;', d, { ...CHAIN, typography: 'font' });
+    assert.deepEqual(short.warnings, [said('ds.body', '$value'), said('ds.card.border', 'color')]);
+
+    // with no member properties there is nothing to say of a chained border
+    const whole = await run('@toghen contexts ds;', d, { ...CHAIN, composites: 'shorthand' });
+    assert.deepEqual(whole.warnings, [said('ds.body', 'fontWeight')]);
+
+    // under 'resolve' the two-modifier warning says it already
+    const resolved = await run('@toghen contexts ds;', d, { references: 'resolve', bind: 'chain' });
+    assert.equal(resolved.warnings.length, 2);
+    for (const warning of resolved.warnings) assert.match(warning, /changes under 'theme' and 'density'/);
+  });
+
+  it('warns where one modifier changes the text and another varies what the text refers to', async () => {
+    const d = world(
+      { lead: { $type: 'dimension', $value: px(12) }, body: text() },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { body: text({ fontSize: '{lead}' }) } }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { lead: { $value: px(10) } } }),
+      },
+    );
+    assert.deepEqual((await run('@toghen contexts ds;', d, CHAIN)).warnings, [said('ds.body', 'fontSize')]);
+    assert.deepEqual((await run('@toghen contexts ds;', d, { ...CHAIN, typography: 'font' })).warnings, [said('ds.body', '$value')]);
+  });
+
+  it('warns of a member that a later modifier gives again as it is by default, since a composite is given whole', async () => {
+    const d = world(
+      { card: { border: border(BLUE) } },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { card: { border: border(RED) } } }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { card: { border: border(BLUE, 3) } } }),
+      },
+    );
+    // under dark and compact the resolver says blue, and only the dark block writes the colour; the width is compact's alone
+    assert.deepEqual((await run('@toghen contexts ds;', d, CHAIN)).warnings, [said('ds.card.border', 'color')]);
+  });
+
+  it("warns under references: 'resolve' too, where the block of the modifier that gives the default back does not write it", async () => {
+    const RESOLVE = { references: 'resolve', bind: 'chain' } as const;
+    const d = world(
+      { body: text(), card: { border: border(BLUE) } },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { body: text({ fontWeight: 300 }), card: { border: border(RED) } } }),
+        density: modifier('density', 'cosy', {
+          cosy: null,
+          compact: { body: text({ fontSize: px(10) }), card: { border: border(BLUE, 3) } },
+        }),
+      },
+    );
+    const out = await run('@toghen contexts ds;', d, { ...RESOLVE, onUnresolved: 'throw' });
+    const compact = block(out.css, "[data-density='compact']");
+    assert.ok(!compact.some((w) => /--body-font-weight|--card-border-color/.test(w)), out.css);
+    assert.deepEqual(out.warnings, [said('ds.body', 'fontWeight'), said('ds.card.border', 'color')]);
+
+    // a style that compact gives again whole: as a shorthand, only dark's block writes it
+    const again = world(
+      { body: text() },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { body: text({ fontWeight: 300 }) } }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { body: text() } }),
+      },
+    );
+    assert.deepEqual((await run('@toghen contexts ds;', again, { ...RESOLVE, typography: 'font' })).warnings, [said('ds.body', '$value')]);
+
+    // one modifier for each member: every value is right, and there is nothing to say
+    const apart = world(
+      { card: { border: border('{t}') }, t: color(BLUE), w: { $type: 'dimension', $value: px(1) }, line: border(BLUE) },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { t: { $value: RED } } }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { w: { $value: px(3) }, line: border(BLUE, 3) } }),
+      },
+    );
+    assert.deepEqual((await run('@toghen contexts ds;', apart, RESOLVE)).warnings, []);
+  });
+
+  it("warns under references: 'resolve' of a member that the default leaves out, where a later modifier leaves it out again", async () => {
+    // a style given whole by reference drops the letter spacing that dark brings; no block can write that
+    const d = world(
+      { plain: text(), body: text() },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { body: text({ letterSpacing: px(1) }) } }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { body: { $value: '{plain}' } } }),
+      },
+    );
+    const out = await run('@toghen contexts ds;', d, { references: 'resolve', bind: 'chain' });
+    assert.deepEqual(
+      [...out.css.matchAll(/--body-letter-spacing: [^;}]*/g)].map(([w]) => w.trim()),
+      ['--body-letter-spacing: 1px'],
+    );
+    assert.deepEqual(out.warnings, [said('ds.body', 'letterSpacing')]);
+  });
+
+  it("warns under references: 'resolve' of a token that refers to one a later modifier gives back as it is by default", async () => {
+    const d = (compact: object) =>
+      world(
+        { t: color(BLUE), copy: color('{t}'), card: { boxShadow: shade('{t}') } },
+        {
+          theme: modifier('theme', 'light', { light: null, dark: { t: { $value: RED } } }),
+          density: modifier('density', 'cosy', { cosy: null, compact }),
+        },
+      );
+    const shade = (tint: unknown) => ({ $type: 'shadow', $value: { color: tint, offsetX: px(0), offsetY: px(1), blur: px(2) } });
+    const refers = (token: string) =>
+      `[@toghen/postcss] Cannot chain "${token}": it refers to "ds.t", which depends on theme, density, and references: 'resolve' writes that value bound early. Use references: 'var'.`;
+    const RESOLVE = { references: 'resolve', bind: 'chain' } as const;
+
+    const out = await run('@toghen contexts ds;', d({ t: { $value: BLUE } }), RESOLVE);
+    assert.ok(!block(out.css, "[data-density='compact']").some((w) => w.startsWith('--copy')), out.css);
+    assert.deepEqual(out.warnings, [refers('ds.copy'), refers('ds.card.boxShadow')]);
+
+    // where the blocks of both write it, the two-modifier warning says it already; where one modifier changes it, it is right
+    const both = await run('@toghen contexts ds;', d({ t: { $value: srgb(0, 255, 0) } }), RESOLVE);
+    assert.equal(both.warnings.length, 2);
+    for (const warning of both.warnings) assert.match(warning, /changes under 'theme' and 'density'/);
+    assert.deepEqual((await run('@toghen contexts ds;', d({ w: color(RED) }), RESOLVE)).warnings, []);
+  });
+
+  it('counts for a member only the modifiers that change that member', async () => {
+    // theme gives another style, and density changes the size of both: each member of `body` has one modifier
+    const styles = world(
+      { type: { a: text(), b: text({ fontWeight: 700 }) }, body: { $type: 'typography', $value: '{type.a}' } },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { body: { $value: '{type.b}' } } }),
+        density: modifier('density', 'cosy', {
+          cosy: null,
+          compact: { type: { a: text({ fontSize: px(10) }), b: text({ fontSize: px(10), fontWeight: 700 }) } },
+        }),
+      },
+    );
+    assert.deepEqual((await run('@toghen contexts ds;', styles, CHAIN)).warnings, []);
+
+    // the colour is a reference that theme alone changes, so density's blocks do not write it, nor theme's the width
+    const line = world(
+      {
+        t: color(RED),
+        w: { $type: 'dimension', $value: px(1) },
+        card: { border: { $type: 'border', $value: { width: '{w}', style: 'solid', color: '{t}' } } },
+      },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { t: { $value: BLUE } } }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { w: { $value: px(2) } } }),
+      },
+    );
+    const out = await run('@toghen contexts ds;', line, CHAIN);
+    const compact = block(out.css, "[data-density='compact']");
+    assert.ok(compact.includes('--card-border-width: var(--w)') && !compact.some((w) => w.startsWith('--card-border-color')), out.css);
+    const dark = block(out.css, "[data-theme='dark']");
+    assert.ok(dark.includes('--card-border-color: var(--t)') && !dark.some((w) => w.startsWith('--card-border-width')), out.css);
+    assert.deepEqual(out.warnings, []);
+  });
+
+  it('writes a text style in the blocks of the modifiers that change its shorthand, not of one that changes its letter spacing', async () => {
+    const d = world(
+      { gap: { $type: 'dimension', $value: px(1) }, body: text({ letterSpacing: '{gap}' }) },
+      {
+        theme: modifier('theme', 'light', { light: null, dark: { body: text({ letterSpacing: '{gap}', fontWeight: 700 }) } }),
+        density: modifier('density', 'cosy', { cosy: null, compact: { gap: { $value: px(2) } } }),
+      },
+    );
+    const out = await run('@toghen contexts ds;', d, { ...CHAIN, typography: 'font' });
+    // on one element with dark and compact, a `--body` in compact's block would undo dark's
+    const compact = block(out.css, "[data-density='compact']");
+    assert.ok(compact.includes('--body-letter-spacing: var(--gap)') && !compact.some((w) => w.startsWith('--body:')), out.css);
+    assert.deepEqual(out.warnings, []);
+  });
+});
+
 describe("bind: 'chain' — errors", () => {
   it('is an error for a collection that was not built from a resolver, and leaves the directive in place', async () => {
     const unbuilt = (system: ReturnType<Resolver['resolveContextsToDesignSystem']>) => {

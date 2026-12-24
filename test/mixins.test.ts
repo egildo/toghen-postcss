@@ -234,6 +234,40 @@ describe('@toghen mixins: where it may stand, and in what order', () => {
     await assert.rejects(toghen('@layer tokens { @toghen mixins; }', { onUnresolved: 'throw' }), /inside a layer/);
   });
 
+  it('is reported, like @toghen spellings, when a plugin listed later adds it, and says to list that plugin first', async () => {
+    // As an import plugin does: it puts the file's content in place of the `@import` in its own `Once`.
+    const inlined = (css: string): postcss.Plugin => ({
+      postcssPlugin: 'inline',
+      Once(root) {
+        root.walkAtRules('import', (rule) => {
+          rule.replaceWith(postcss.parse(css).nodes);
+        });
+      },
+    });
+    const system = new Resolver(doc()).resolveContextsToDesignSystem();
+    const build = (file: string, options: Partial<ToghenPluginOptions> = {}) =>
+      postcss([toghenPlugin({ system, ...options }), inlined(file)]).process('@import "a.css";', { from: undefined });
+    for (const directive of ['@toghen mixins', '@t spellings']) {
+      const out = await build(`${directive}; .a { color: t(color.ink); }`);
+      assert.deepEqual(
+        out.warnings().map((w) => w.text),
+        [
+          `[@toghen/postcss] Cannot write "${directive}": it was added to the stylesheet after the plugin had written its mixins and spellings. List the plugin that adds it, such as an import plugin, before @toghen/postcss.`,
+        ],
+      );
+      assert.match(out.css, new RegExp(`${directive};`));
+      await assert.rejects(async () => await build(`${directive};`, { onUnresolved: 'throw' }), /List the plugin that adds it/);
+    }
+    // one that was there from the start and was refused has been said
+    assert.equal((await toghen('.a { @toghen mixins; color: t(color.ink); }')).warnings.length, 1);
+  });
+
+  it('is read in any letter case, as every other directive is', async () => {
+    const plain = await toghen('@toghen mixins; @toghen spellings; @toghen contexts;');
+    const capital = await toghen('@Toghen mixins; @T spellings; @TOGHEN contexts;');
+    assert.equal(capital.css, plain.css);
+  });
+
   it('is deterministic, in document order: groups, then typography tokens as they come, then contexts', async () => {
     const first = await toghen('@toghen mixins;');
     const second = await toghen('@toghen mixins;');

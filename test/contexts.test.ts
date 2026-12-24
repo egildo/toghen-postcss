@@ -95,6 +95,16 @@ describe('a mode argument', () => {
       /\(mode: Density=tight\).*modifier 'density' has no context 'tight'/,
     );
   });
+
+  it('is the whole text after the first comma, or the first from, in @toghen declare: nothing after it is lost', async () => {
+    for (const [mode, refusal] of [
+      ['theme=dark, density=compact', /\(mode: theme=dark, density=compact\).*modifier 'theme' has no context 'dark,'/],
+      ['theme=dark,', /modifier 'theme' has no context 'dark,'/],
+      ['theme=light from theme=dark from density=compact', /Mode 'theme=dark from density=compact'/],
+    ] as const) {
+      await assert.rejects(run(`.c { @toghen declare ds, ${mode}; }`, doc(DENSITY)), refusal, mode);
+    }
+  });
 });
 
 describe('@toghen contexts', () => {
@@ -190,6 +200,19 @@ describe('@toghen contexts', () => {
 
   it('refuses to sit inside a rule', async () => {
     await assert.rejects(run('a { @toghen contexts ds; }', doc(DENSITY)), /inside a rule/);
+  });
+
+  it('puts a block and a --when- mixin inside an at-rule spelled over two lines, or with no space after its name', async () => {
+    for (const [atRule, written] of [
+      ['@media (min-width: 10px)\n  and (max-width: 90px)', '@media (min-width: 10px) and (max-width: 90px)'],
+      ['@media\n(min-width: 10px)', '@media (min-width: 10px)'],
+      ['@media(min-width: 10px)', '@media (min-width: 10px)'],
+    ]) {
+      const d = doc({ $extensions: { 'com.toghen': { css: { atRule } } } });
+      const { css } = await run('@toghen contexts ds.gap; @toghen mixins;', d);
+      assert.ok(css.startsWith(`:root { --gap: 8px } ${written} { :root { --gap: 4px } } @mixin`), css);
+      assert.ok(css.includes(`@mixin --when-density-compact { ${written} { @contents } }`), css);
+    }
   });
 
   it("keeps the library's sentence for a context whose at-rule does not start with @", async () => {

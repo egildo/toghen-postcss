@@ -15,6 +15,7 @@ import {
   literalText,
   referencePath,
   cssLinkName,
+  type Chain,
   type Collection,
   type ModeModifier,
   type Step,
@@ -245,14 +246,15 @@ const CSS_IDENTIFIER = /^-?(?:[_a-zA-Z]|[^\x00-\x7f])(?:[\w-]|[^\x00-\x7f])*$/;
 /**
  * One family name as CSS. Bare: a `var()`, a generic family, and a single
  * identifier that is no reserved keyword. Everything else is quoted (a name with a
- * space, a digit first, punctuation, a keyword as a whole), with a double quote
- * inside it escaped. Every place that spells a family goes through here.
+ * space, a digit first, punctuation, a keyword as a whole), with a backslash, a
+ * double quote and a line break inside it escaped. Every place that spells a family
+ * goes through here.
  */
 function familyName(name: string): string {
   const lower = name.toLowerCase();
   if (name.startsWith('var(') || GENERIC_FAMILIES.has(lower)) return name;
   if (CSS_IDENTIFIER.test(name) && !RESERVED_FAMILY_NAMES.has(lower)) return name;
-  return `"${name.replace(/"/g, '\\"')}"`;
+  return `"${name.replace(/["\\]/g, '\\$&').replace(/[\n\r\f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
 }
 
 /** A font-family value as a comma-joined list of {@link familyName}s; a whole `var()` is left alone. */
@@ -421,7 +423,7 @@ export interface ToghenPluginOptions {
  * function name can start, never after a letter, a digit, `-` or `_`, so `inset(`,
  * `rect(`, `repeat(` and `format(` are left alone. `toghen(` follows the same boundary.
  * A string and an unquoted `url()` are matched first, whole, so a `t(` inside one is text:
- * `url("img/t(1).png")` is no call.
+ * `url("img/t(1).png")` is no call. An empty path or mode is matched too, so that it is reported.
  *
  * Capture groups:
  *   1 — a string or an unquoted `url()`, left as it is
@@ -429,10 +431,14 @@ export interface ToghenPluginOptions {
  *   3 — mode        (e.g. `dark`, optional)
  */
 const TOGHEN_RE =
-  /("(?:[^"\\]|\\[\s\S])*"?|'(?:[^'\\]|\\[\s\S])*'?|(?<![\w-])[uU][rR][lL]\((?!\s*["'])[^)]*\)?)|(?<![\w-])(?:toghen|t)\(\s*([^,)]+?)(?:\s*,\s*([^)]+?))?\s*\)/g;
+  /("(?:[^"\\]|\\[\s\S])*"?|'(?:[^'\\]|\\[\s\S])*'?|(?<![\w-])[uU][rR][lL]\((?!\s*["'])[^)]*\)?)|(?<![\w-])(?:toghen|t)\(([^,)]*)(?:,([^)]*))?\)/g;
+/** The plugin's own at-rules, in any letter case, as PostCSS matches a visitor's name. */
+const DIRECTIVE = /^(?:toghen|t)$/i;
 const MIXINS_DIRECTIVE = /^(?:mixins|spellings)(?:\s|$)/;
 const RETIRED_SELECTOR = /:(?:toghen|t)\(/;
 const HAS_CALL = /(?<![\w-])(?:toghen|t)\(/;
+/** An at-rule spelling, split into its name and its parameters, which can run over several lines. */
+const AT_RULE = /^@([\w-]+)\s*([\s\S]*)$/;
 
 /**
  * A PostCSS plugin that writes a design system as standard CSS.
@@ -492,6 +498,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
   const reported = new WeakMap<Node, Set<string>>();
   /** The value the plugin wrote at a declaration, rewritten or written by a directive: what it wrote is output, not input. */
   const wrote = new WeakMap<Node, string>();
+  /** The `mixins` and `spellings` directives that were in the stylesheet at `Once`. */
+  const met = new WeakSet<Node>();
   /** The custom properties a part re-points, by the lookup of the token at rest (see {@link repointed}). */
   let repoints: Map<string, { twin: string; component: string }> | undefined;
 
@@ -519,15 +527,18 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           '[@toghen/postcss] The option "stateLayer" is retired and ignored: nothing replaces it. A part is nested in the rule that applies its component, in that rule\'s layer.',
         );
       }
-      root.walkAtRules(/^(?:toghen|t)$/, (atRule) => {
-        if (MIXINS_DIRECTIVE.test(atRule.params.trim())) atRuleDirective(atRule, { result });
+      root.walkAtRules(DIRECTIVE, (atRule) => {
+        if (!MIXINS_DIRECTIVE.test(atRule.params.trim())) return;
+        met.add(raw(atRule));
+        atRuleDirective(atRule, { result });
       });
     },
 
     /** A `:toghen(…)` or `:t(…)` selector is not the plugin's any more. */
     Rule(rule, { result }) {
       if (!RETIRED_SELECTOR.test(rule.selector)) return;
-      report(
+      // Once: PostCSS visits the rule again when a declaration inside it changes.
+      reportOnce(
         rule,
         result,
         `[@toghen/postcss] Cannot use "${rule.selector}": the :toghen() and :t() selectors are retired: write the rule for a context with @apply --when-<modifier>-<context> { … } (with @toghen mixins), or select the context's own spelling. The rule is left as written.`,
@@ -563,7 +574,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       t: visited,
       /** A read in any other at-rule's parameters (`@media (min-width: t(bp.md))`) is never read: it is reported, so 'throw' stops the build. */
       '*'(atRule, { result }) {
-        if (atRule.name === 'toghen' || atRule.name === 't') return;
+        if (DIRECTIVE.test(atRule.name)) return;
         const call = [...atRule.params.matchAll(TOGHEN_RE)].find((m) => m[1] === undefined)?.[0];
         // Once: PostCSS visits the at-rule again when a declaration inside it changes.
         if (call)
@@ -576,9 +587,18 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     },
   };
 
-  /** `mixins` and `spellings` were handled in `Once`; one left in the tree was refused there, and has been said. */
+  /**
+   * `mixins` and `spellings` were handled in `Once`: one left in the tree was refused there, and has been said. One that
+   * `Once` did not meet was added since, by a plugin listed later, and is too late for a polyfill to read what it writes.
+   */
   function visited(atRule: AtRule, helpers: { result: Result }): void {
     if (!MIXINS_DIRECTIVE.test(atRule.params.trim())) atRuleDirective(atRule, helpers);
+    else if (!met.has(raw(atRule)))
+      reportOnce(
+        atRule,
+        helpers.result,
+        `[@toghen/postcss] Cannot write "@${atRule.name} ${atRule.params}": it was added to the stylesheet after the plugin had written its mixins and spellings. List the plugin that adds it, such as an import plugin, before @toghen/postcss.`,
+      );
   }
 
   function atRuleDirective(atRule: AtRule, { result }: { result: Result }): void {
@@ -592,6 +612,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       let outcome: ReturnType<typeof contexts>;
       try {
         path = inCollection(noForm(path));
+        if (path === '')
+          throw new BaseError(
+            `Cannot write the ${word}: name a collection. The name may be left out only when the system has exactly one.`,
+          );
         outcome = writing ? writing(atRule, result, path) : contexts(atRule, result, path, members);
       } catch (err) {
         if ((err as Error)?.name === 'CssSyntaxError') throw err;
@@ -601,22 +625,25 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       else replace(atRule, outcome);
       return;
     }
-    if (!/^declare\s+/.test(params)) {
+    if (!/^declare(?:[\s,]|$)/.test(params)) {
       report(atRule, result, retired(atRule, params));
       return;
     }
 
+    // Split at the first `from` and the first comma, the rest kept, so that lib refuses a mode with more in it.
     const [declaring, from] = params
-      .replace(/^declare\s+/, '')
-      .split(/\s+from\s+/, 2)
+      .replace(/^declare\s*/, '')
+      .split(/\s+from\s+([\s\S]*)/, 2)
       .map((s) => s.trim());
-    const [written, rawMode] = declaring.split(',', 2).map((s) => s.trim());
+    const [written, rawMode] = declaring.split(/,([\s\S]*)/, 2).map((s) => s.trim());
     const mode = rawMode || defaultMode;
 
     let path = written;
     let outcome: ChildProps[] | string | undefined;
     try {
-      path = inCollection(noForm(written));
+      path = noForm(written);
+      if (path === '') throw new PathNotFoundError('the path is empty.');
+      path = inCollection(path);
       outcome = declare(atRule, result, path, rawMode, from, members);
     } catch (err) {
       // A declaration that `declare` wrote has already been reported, and thrown on 'throw'.
@@ -647,20 +674,25 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     }
   }
 
-  /** A path with no form after it: `contexts`, `mixins` and `declare` take none. */
+  /** A path with no form after it: `contexts`, `mixins`, `spellings` and `declare` take none. */
   function noForm(written: string): string {
     const { path, form } = splitForm(written);
     if (form)
       throw new BaseError(
-        `Cannot read "${path}": contexts, mixins and declare take no form; the composites option says how a composite is declared.`,
+        `Cannot read "${path}": contexts, mixins, spellings and declare take no form; the composites option says how a composite is declared.`,
       );
     return path;
   }
 
-  /** The sentence for a `@toghen` directive that retired, or is none: it names what replaces it. */
+  /** The sentence for a `@toghen` directive that retired, or is none: it names what replaces it, or how the directive is written. */
   function retired(atRule: AtRule, params: string): string {
     const name = `@${atRule.name} ${params}`;
-    const word = /^(\w+)(?:\s|$)/.exec(params)?.[1];
+    const word = /^(\w+)(?:\s|$)/.exec(params)?.[1].toLowerCase();
+    if (params === '')
+      return `[@toghen/postcss] Cannot read "@${atRule.name}": a word must follow it: contexts, mixins, spellings or declare.`;
+    // Read in lower case, a directive does not come here.
+    if (/^(?:contexts|mixins|spellings|declare)$/.test(word ?? ''))
+      return `[@toghen/postcss] Cannot read "${name}": the word is read in lower case: write "${word}".`;
     const instead =
       word === 'base'
         ? 'write the path in full; the collection segment is optional when the system has one collection'
@@ -703,6 +735,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       let shown = path;
       try {
         const split = splitForm(path);
+        if (split.path === '') throw new PathNotFoundError('the path is empty.');
         path = inCollection(split.path);
         // A leading dot is reported as written, not as `ds..x`.
         shown = split.path.startsWith('.') ? split.path : path;
@@ -741,7 +774,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
   /**
    * The custom properties some part re-points: the twin at rest of every part token, by the lookup it is the twin of, and the
    * component that resets it. A part token's component is the group directly above the first part in its path; when parts of
-   * several components re-point one token, the outermost of them. Built once, from every collection in its default mode.
+   * several components re-point one token, the outermost of them. Built once, from every collection in its default mode,
+   * and again at each `@toghen mixins`: the system can change between two stylesheets.
    * A path that cannot be split into parts (lib throws) has none.
    */
   function repointed(): Map<string, { twin: string; component: string }> {
@@ -752,8 +786,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         const mode = collection.getDefaultMode();
         for (const path of collection.getAllPaths(mode)) {
           try {
-            const { rest, restExists, component: at } = collection.partsOf(path, mode);
-            if (at === null || !restExists) continue;
+            const { parts, rest, restExists, component: at } = collection.partsOf(path, mode);
+            if (at === null || !(restExists || path.slice(0, path.lastIndexOf('.')) === parts[parts.length - 1].at)) continue;
             const component = `${name}.${at}`;
             for (const [, to, twin] of twinsOf(`${name}.${path}`, `${name}.${rest}`, mode)) {
               const known = repoints.get(to);
@@ -770,17 +804,25 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
 
   /**
    * What a part token re-points at rest, as [the token's lookup, the twin's custom property, the twin's lookup]: the twin of
-   * the token itself, then the twin of each member a typography token declares. The caller has asked the core that the rest is there.
+   * the token itself, then the twin of each member a typography token declares. A member the style at rest lacks has for twin
+   * the token beside it that writes the same property, such as a `letterSpacing` beside a `font`, or none.
+   * Asked only of a token that has a twin, or that sits directly in its part.
    */
   function twinsOf(lookup: string, twinLookup: string, mode: string | undefined): [string, string, string][] {
     const out: [string, string, string][] = [];
     const own = propertyOf(lookup, mode);
-    const twinOwn = propertyOf(twinLookup, mode);
+    const twinOwn = system.resolveToken(twinLookup, mode) ? propertyOf(twinLookup, mode) : undefined;
     if (own && twinOwn) out.push([lookup, twinOwn, twinLookup]);
     if (system.resolveToken(lookup, mode)?.$type === 'typography') {
       const twinMembers = declaredMembers(twinLookup, mode);
-      for (const member of declaredMembers(lookup, mode).filter((m) => twinMembers.includes(m))) {
-        out.push([`${lookup}.${member}`, propertyName(`${twinLookup}.${member}`), `${twinLookup}.${member}`]);
+      // Only a style that its group applies, a `font`, has its members written beside the group's other tokens.
+      const dot = twinLookup.lastIndexOf('.');
+      const beside = isProperty(cssIdentifier(twinLookup.slice(dot + 1))) ? group(twinLookup.slice(0, dot), mode) : [];
+      for (const member of declaredMembers(lookup, mode)) {
+        const twin = twinMembers.includes(member)
+          ? `${twinLookup}.${member}`
+          : beside.find((e) => e.prop === cssIdentifier(member))?.lookup;
+        if (twin) out.push([`${lookup}.${member}`, propertyName(twin), twin]);
       }
     }
     return out;
@@ -831,16 +873,22 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
   function spellAs(type: string | undefined, value: unknown, font = typography === 'font'): string {
     if (type === 'cubicBezier') return cubicBezierToCss(value);
     if (type === 'fontFamily') return fontFamilyList(value);
+    if (type === 'familyName') return fontFamilyList([value]);
     if (type === 'typography' && font) return fontShorthand(value);
     return valueToCss(value);
   }
 
-  /** The type at a lookup path: a token's, or a member's where `MEMBER_TYPES` knows it. */
+  /**
+   * The type at a lookup path: a token's, or a member's where `MEMBER_TYPES` knows it. One name of a family,
+   * read by its index, is a `familyName`: spelled as a family is, and not split at a comma.
+   */
   function typeAt(path: string, mode: string | undefined): string | undefined {
     const token = system.resolveToken(path, mode);
     if (token) return token.$type;
     const { owner, rest } = ownerOf(path);
-    return rest.length === 1 ? MEMBER_TYPES[system.resolveToken(owner, mode)?.$type ?? '']?.[rest[0]] : undefined;
+    const type = system.resolveToken(owner, mode)?.$type;
+    const typeOf = (at: string[]) => (at.length === 0 ? type : at.length === 1 ? MEMBER_TYPES[type ?? '']?.[at[0]] : undefined);
+    return typeOf(rest) ?? (typeOf(rest.slice(0, -1)) === 'fontFamily' ? 'familyName' : undefined);
   }
 
   /**
@@ -869,14 +917,24 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       return property ? `var(${property})` : withVars(target, mode);
     }
 
-    let value: any = overlay(owner, mode, refs);
-    for (const key of rest) value = value?.[key];
-    return value;
+    const value = overlay(owner, mode, refs);
+    // An index counts in the list as it is read: where the one written holds another list, or is one string, the name is read there.
+    if (typeAt(path, mode) === 'familyName') {
+      const [written, read] = [value, system.resolveToken(owner, mode)!.$value].map((v) => getAt(v, rest.slice(0, -1).join('.')));
+      if (!Array.isArray(written) || written.length !== (read as unknown[]).length) return system.resolveValue(path, mode);
+    }
+    return getAt(value, rest.join('.'));
   }
 
   /** A token's resolved value with each reference in it written as a `var()`. */
   function overlay(owner: string, mode: string | undefined, refs: TokenReference[]): unknown {
-    let value: unknown = structuredClone(system.resolveToken(owner, mode)!.$value);
+    const { $type, $value } = system.resolveToken(owner, mode)!;
+    let value: unknown = structuredClone($value);
+
+    // A family list is resolved with the names of each list it refers to in place: the list as authored has one place for each.
+    const family = $type === 'typography' ? 'fontFamily' : '';
+    const names = family || $type === 'fontFamily' ? getAt(rawValue(owner, mode), family) : undefined;
+    if (refs.length > 0 && Array.isArray(names)) value = setAt(value, family, names.map(literalText));
 
     for (const ref of refs.filter((r) => !r.interpolated)) {
       value = setAt(value, ref.at, `var(${propertyName(ref.to)})`);
@@ -1366,7 +1424,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           nodes: commented(written, path, mode, defaults),
           raws: { between: ' ' },
         };
-        const [, name, params = ''] = /^@(\S+)\s*(.*)$/.exec(spelling.atRule ?? '') ?? [];
+        const [, name, params = ''] = AT_RULE.exec(spelling.atRule ?? '') ?? [];
         own.push(name ? { name, params, nodes: [rule] } : rule);
       }
       blocks.push(...sublayer(layerName(modifier.name), own));
@@ -1453,6 +1511,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     if (path !== collection.name)
       return `[@toghen/postcss] Cannot write the mixins of "${path}": the argument is a collection, and may be left out when the system has one.`;
     const mode = collection.getDefaultMode();
+    // Not at `Once`, which runs for every stylesheet: the map is slow to build, and what follows it is written here.
+    repoints = undefined;
     // The reads below are made at a node of their own, so that nothing around the directive can matter to them.
     const reading = atRule.clone();
     const lookups = tokensUnder(path, mode);
@@ -1484,7 +1544,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     // with `&` keeps it inside, where it still stands for the enclosing selector; one without is the element's own state.
     const placed = (c: string, nodes: ChildProps[]): ChildProps => {
       const { spelling } = partAt(c)!;
-      const [, name, params = ''] = /^@(\S+)\s*(.*)$/.exec(spelling) ?? [];
+      const [, name, params = ''] = AT_RULE.exec(spelling) ?? [];
       if (spelling.startsWith('@')) return { name, params, nodes } as ChildProps;
       return { selector: `&:where(${spelling})`, nodes, raws: { between: ' ' } } as ChildProps;
     };
@@ -1521,19 +1581,23 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     };
 
     // What a token of a part writes: it re-points its twin at rest (the path with every part segment removed), or
-    // where it has none and sits directly in the part, sets its own property. A token in a child group with no twin is that group's own.
+    // where it has none and sits directly in the part, sets its own property. A text style does so member by member: one
+    // the rest writes nowhere has no twin. A token in a child group with no twin is that group's own.
     const pointed = (t: string, twin: string, twinExists: boolean, part: string): ChildProps[] => {
       const lookup = full(t);
       const out: ChildProps[] = [];
       try {
-        if (twinExists) {
-          for (const [member, to] of twinsOf(lookup, full(twin), mode)) {
-            out.push({ prop: local(to), value: read(reading, member, undefined, undefined) });
+        const direct = t.slice(0, t.lastIndexOf('.')) === part;
+        const twins = twinExists || direct ? twinsOf(lookup, full(twin), mode) : [];
+        for (const [member, to] of twins) out.push({ prop: local(to), value: read(reading, member, undefined, undefined) });
+        const prop = cssIdentifier(t.slice(part.length + 1));
+        if (direct && isProperty(prop) && !unwritten(lookup, mode)) {
+          const isTypography = system.resolveToken(lookup, mode)?.$type === 'typography';
+          const entries: Entry[] = isTypography ? typographyEntries(lookup, mode) : [{ prop, lookup }];
+          for (const e of entries) {
+            if (!twins.some(([member]) => member === e.lookup))
+              out.push({ prop: e.prop, value: read(reading, e.lookup, undefined, undefined, e) });
           }
-        } else if (t.slice(0, t.lastIndexOf('.')) === part) {
-          const prop = cssIdentifier(t.slice(part.length + 1));
-          if (isProperty(prop) && !unwritten(lookup, mode))
-            out.push({ prop, value: read(reading, lookup, undefined, undefined, { prop, lookup }) });
         }
       } catch (err) {
         // A token that cannot be written here is reported and left out, as in a group.
@@ -1677,7 +1741,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
                 nodes: [contents],
                 raws: { between: ' ' },
               } as ChildProps);
-        const [, name, params = ''] = /^@(\S+)\s*(.*)$/.exec(spelling.atRule ?? '') ?? [];
+        const [, name, params = ''] = AT_RULE.exec(spelling.atRule ?? '') ?? [];
         const mixinName = `--when-${ident(modifier.name)}-${ident(context)}`;
         const node = { name: 'mixin', params: mixinName, nodes: [name ? { name, params, nodes: [inner] } : inner] } as ChildProps;
         out.push(node);
@@ -1720,7 +1784,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     const omitted: ChildProps[] = [];
     const put = (name: string, at: string, spelling: string) => {
       if (spelling.startsWith('@')) {
-        const [, rule, params = ''] = /^@(\S+)\s*(.*)$/.exec(spelling) ?? [];
+        const [, rule, params = ''] = AT_RULE.exec(spelling) ?? [];
         if (rule === 'media') named.push({ kind: 'media', name, value: params, at });
         else omitted.push(comment(` ${name} is left out: ${at} is an @${rule} spelling, and @${rule} has no named form. `));
       } else if (spelling.includes('&')) {
@@ -1743,7 +1807,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     walk('');
     for (const g of groups) {
       const declared = collection.getGroupAttribute(g, '$extensions', mode)?.['com.toghen']?.css?.parts;
-      if (!declared || typeof declared !== 'object') continue;
+      if (declared === undefined || declared === false) continue;
+      // Read as the document writes it, so lib is asked for it too: it refuses one that is not axes of values of strings.
+      collection.vocabularyAt(g, mode);
       const above = g === '' ? {} : collection.vocabularyAt(g.includes('.') ? g.slice(0, g.lastIndexOf('.')) : '', mode);
       const base = g === '' ? '-' : propertyName(`${collection.name}.${g}`);
       for (const [axis, values] of Object.entries(declared as Record<string, Record<string, string>>)) {
@@ -1838,6 +1904,83 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     };
     const flagOf = (modifier: string, context: string) => `--${ident(modifier)}--${ident(context)}`;
 
+    // Whether the blocks of a modifier hold a property written as a resolved value: it changes with the others at their defaults,
+    // and one of its contexts has it (`sameIn` calls a member that both sides leave out a difference).
+    const writes = (lookup: string, member: string, name: string) => {
+      const at = contextsOf(name).map((context) => collection.modeNamed(`${name}=${context}`));
+      if (member && !at.some((mode) => declaredMembers(lookup, mode).includes(member))) return false;
+      return at.some((mode) => !sameIn(member ? `${lookup}.${member}` : lookup, mode, modes[0]));
+    };
+
+    // What is written of a token beside a chain: a text style whole (`''`), and each member. Each is asked under every
+    // combination of the modifiers its token depends on, and a modifier counts for what it changes. A member whose text is
+    // a reference, the same in every context, goes in the blocks of all that change its value: no block undoes another's.
+    // One whose text changes stays in the blocks where its value does, and a text style goes in those of the modifiers
+    // that change it; either is said when they are more than one.
+    // ponytail: the combinations multiply with the modifiers one token depends on; pairs of modifiers would do for many.
+    // Under 'resolve' a token with no link, one that refers to another, is asked about whole too: true when it needs a warning.
+    const looseIn = (lookup: string, chain: Chain | undefined, isBlock: boolean, on: string[]): boolean => {
+      const whole = isBlock ? typography === 'font' : references === 'resolve' && chain?.links.length === 0;
+      const members = [...(whole ? [''] : []), ...new Set(modes.flatMap((mode) => declaredMembers(lookup, mode)))];
+      // Under 'resolve' only a warning can come of it, and that takes two modifiers.
+      if (members.length === 0 || on.length < (references === 'resolve' ? 2 : 1)) return false;
+      const ref = referencePath(lookup);
+      const inputs = on.reduce<Record<string, string>[]>(
+        (all, name) => all.flatMap((input) => contextsOf(name).map((context) => ({ ...input, [name]: context }))),
+        [{}],
+      );
+      const resolved = inputs.map((input) => {
+        try {
+          return resolver.valueAt(ref, input);
+        } catch {
+          return undefined; // no value there
+        }
+      });
+      const written = chain
+        ? inputs.map((input) => {
+            const step = chain.links.map((link) => link.steps[input[link.modifier]]).find((s) => !('fallThrough' in s));
+            return step ? 'value' in step && step.value : chain.base;
+          })
+        : modes.map((mode) => collection.getToken(ref, mode)?.$value);
+      const said: string[] = [];
+      let own = false;
+      const reach = new Set<string>();
+      for (const member of members) {
+        const at = (value: any) =>
+          value === null || typeof value !== 'object' || (!member && !isBlock)
+            ? value
+            : member
+              ? value[member]
+              : [...FONT_MEMBERS].map((m) => value[m]);
+        // Whether the values differ between two contexts of a modifier, those of the others being the same.
+        const changes = (name: string, values: unknown[]) =>
+          new Set(inputs.map((input, i) => JSON.stringify([{ ...input, [name]: '' }, at(values[i])]))).size >
+          inputs.length / contextsOf(name).length;
+        const through = new Set(written.flatMap((value) => refsIn(at(value))).flatMap(dependsOf));
+        // Another reference to the same value counts only where it is written, and the modifier changes what it refers to.
+        const by = on.filter(
+          (name) => changes(name, resolved) || (references === 'var' && chain !== undefined && through.has(name) && changes(name, written)),
+        );
+        if (by.length === 0) continue;
+        const steady = references === 'var' && new Set(written.map((value) => JSON.stringify(at(value)))).size === 1;
+        if (member === '' ? !steady : steady || by.length === 1) depends.set(member ? `${lookup}.${member}` : lookup, by);
+        if (steady || by.length === 1) continue;
+        // Under 'resolve' the two-modifier warning says it, unless the blocks of one leave it out: a value given back as it is by default.
+        if (references === 'resolve' && by.every((name) => writes(lookup, member, name))) continue;
+        if (!member && !isBlock) {
+          own = true;
+          continue;
+        }
+        said.push(member || '$value');
+        for (const m of by) reach.add(m);
+      }
+      if (said.length > 0)
+        notes.push(
+          `[@toghen/postcss] Cannot chain "${lookup}" (${said.join(', ')}): only a token's own property is chained, not a text style or a member of a composite. Modifiers: ${[...reach].join(', ')}. Each block writes it whole, bound early: where two of them apply, one wins whole.`,
+        );
+      return own;
+    };
+
     for (const lookup of lookups) {
       const ref = referencePath(lookup);
       let about: TokenContexts;
@@ -1852,9 +1995,12 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       }
       depends.set(lookup, on);
       const type = typeOf(lookup);
-      if (BLOCK_TYPES.has(type ?? '')) continue;
-
+      const isBlock = BLOCK_TYPES.has(type ?? '');
       const unfactored = about.nonFactorable.find((n) => n.property === '$value');
+      // A text style, and a member with a property of its own, is never a chain (a token that cannot be chained gets its note below).
+      const unsaid = (isBlock || !unfactored) && looseIn(lookup, about.chains.$value, isBlock, on);
+      if (isBlock) continue;
+
       if (unfactored) {
         const contexts = unfactored.involved.filter((i) => i.context !== undefined);
         notes.push(
@@ -1864,7 +2010,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         continue;
       }
       const chain = about.chains.$value && { ...about.chains.$value, links: about.chains.$value.links };
-      if (!chain || chain.links.length === 0) continue;
+      if (!chain || (chain.links.length === 0 && !unsaid)) continue;
 
       // A step that says something: a step that only carries the base says nothing.
       const defined = (_: number, step: Step): step is { value: unknown } => 'value' in step && !step.base;
@@ -2162,7 +2308,7 @@ interface ChainPlan {
   lookups: string[];
   /** Tokens written as without the option, with a warning. */
   early: Set<string>;
-  /** The modifiers a token depends on, or `undefined` when the plan has nothing to say about it. */
+  /** The modifiers whose blocks carry a token, or a member they change that is one reference in every context; `undefined` when the plan has nothing to say about it. */
   dependsOn(lookup: string): string[] | undefined;
   /** A chained token's declarations in the defaults (no modifier) or in a context's block; `undefined` for any other token. */
   write(lookup: string, modifier?: string, context?: string): Written[] | undefined;

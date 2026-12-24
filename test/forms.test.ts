@@ -1,6 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { run, warned } from './fixture-composites.js';
+import postcss from 'postcss';
+import { Resolver } from '@toghen/lib';
+import toghenPlugin from '../src/index.js';
+import { doc, flat, run, warned } from './fixture-composites.js';
 
 const ACCENT = '#1a66e6';
 
@@ -47,10 +50,15 @@ describe('the forms that retired', () => {
     await assert.rejects(run('.a { x: t(ds.card.pad as rem); }'), /"as rem" is retired or unknown/);
   });
 
-  it('refuses a form on contexts, mixins and declare', async () => {
-    for (const input of ['@toghen contexts ds as value;', '@toghen mixins ds as value;', '.a { @toghen declare ds.card as value; }']) {
+  it('refuses a form on contexts, mixins, spellings and declare', async () => {
+    for (const input of [
+      '@toghen contexts ds as value;',
+      '@toghen mixins ds as value;',
+      '@toghen spellings ds as value;',
+      '.a { @toghen declare ds.card as value; }',
+    ]) {
       const out = await warned(input);
-      assert.match(out.warnings[0], /take no form/, input);
+      assert.match(out.warnings[0], /contexts, mixins, spellings and declare take no form/, input);
     }
   });
 });
@@ -79,6 +87,11 @@ describe('the directives that retired', () => {
     });
   }
 
+  it('finds a retired word in any letter case', async () => {
+    const out = await warned('@toghen Base ds.card;');
+    assert.match(out.warnings[0], /Cannot use "@toghen Base ds.card": it is retired: write the path in full/);
+  });
+
   it('reports nothing under onUnresolved: ignore, and still leaves it', async () => {
     const out = await run('.a { @toghen ds.button; }', { onUnresolved: 'ignore' });
     assert.match(out.css, /@toghen ds.button/);
@@ -99,6 +112,15 @@ describe('the directives that retired', () => {
     await assert.rejects(run('.a:t(theme=dark) { x: 1; }'), /selectors are retired/);
   });
 
+  it('reports a retired selector once when its rule holds a read, which makes PostCSS visit the rule again', async () => {
+    const out = await warned('.a:t(theme=dark) { x: t(ds.card.pad); } .b:t(theme=dark) { x: 1; }');
+    assert.match(out.css, /\.a:t\(theme=dark\) \{ x: var\(--card-pad, 16px\) \}/);
+    assert.deepEqual(
+      out.warnings.map((w) => /Cannot use "[^"]+"/.exec(w)?.[0]),
+      ['Cannot use ".a:t(theme=dark)"', 'Cannot use ".b:t(theme=dark)"'],
+    );
+  });
+
   it('reports the options tokenLayer and stateLayer once per stylesheet, and ignores them', async () => {
     const out = await warned('.a { x: t(ds.card.pad); }', { tokenLayer: 'tokens', stateLayer: 'states' } as never);
     assert.equal(out.css, '.a { x: var(--card-pad, 16px) }');
@@ -107,5 +129,41 @@ describe('the directives that retired', () => {
       '[@toghen/postcss] The option "stateLayer" is retired and ignored: nothing replaces it. A part is nested in the rule that applies its component, in that rule\'s layer.',
     ]);
     await assert.rejects(run('.a { x: 1; }', { tokenLayer: 'tokens' } as never), /"tokenLayer" is retired/);
+  });
+});
+
+describe('a directive that is not complete, or not in lower case', () => {
+  const cases: [string, string][] = [
+    ['.a { @toghen declare; }', 'Cannot resolve token "": the path is empty.'],
+    ['.a { @toghen declare, theme=dark; }', 'Cannot resolve token "" (mode: theme=dark): the path is empty.'],
+    ['@toghen;', 'Cannot read "@toghen": a word must follow it: contexts, mixins, spellings or declare.'],
+    ['.a { @t; }', 'Cannot read "@t": a word must follow it: contexts, mixins, spellings or declare.'],
+    ['@toghen Mixins;', 'Cannot read "@toghen Mixins": the word is read in lower case: write "mixins".'],
+    ['.a { @t DECLARE ds.card; }', 'Cannot read "@t DECLARE ds.card": the word is read in lower case: write "declare".'],
+  ];
+
+  for (const [input, sentence] of cases) {
+    it(`says what is wrong with ${input} and leaves it where it is`, async () => {
+      const out = await warned(input);
+      assert.deepEqual(out.warnings, [`[@toghen/postcss] ${sentence}`]);
+      assert.equal(out.css, flat(input));
+    });
+  }
+
+  it('asks for the name of a collection when the system has two and none is named', async () => {
+    const system = new Resolver(doc()).resolveContextsToDesignSystem();
+    const other = new Resolver({ ...doc(), name: 'other' }).resolveContextsToDesignSystem();
+    system.addCollection(other.getCollection('other')!);
+    const on = async (input: string) =>
+      (await postcss([toghenPlugin({ system, onUnresolved: 'warn' })]).process(input, { from: undefined })).warnings().map((w) => w.text);
+    for (const word of ['contexts', 'mixins', 'spellings']) {
+      assert.deepEqual(await on(`@toghen ${word};`), [
+        `[@toghen/postcss] Cannot write the ${word}: name a collection. The name may be left out only when the system has exactly one.`,
+      ]);
+      assert.deepEqual(
+        (await on(`@toghen ${word} other;`)).filter((w) => /name a collection|not found/.test(w)),
+        [],
+      );
+    }
   });
 });

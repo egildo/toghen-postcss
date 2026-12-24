@@ -1,6 +1,6 @@
 # @toghen/postcss — Technical Specifications
 
-> **Audience:** developers, AI coding agents, and contributors.
+> **Audience:** developers and contributors.
 > For the user manual and examples, see [guide.md](./guide.md).
 > For the API surface, see [reference.md](./reference.md).
 > For the rulings, the retired dialect and the open questions, see [decisions.md](./decisions.md).
@@ -9,7 +9,7 @@
 
 ## Purpose
 
-`@toghen/postcss` is a PostCSS plugin that turns a stylesheet's token queries into standard CSS. It writes `t()` (long form `toghen()`) as a `var()` of the token's custom property, with the value as fallback, or as the literal value. It writes `@toghen contexts` as every context's custom properties, in cascade layers; `@toghen mixins` as the mixins a component applies; and `@toghen declare` as the custom properties of a group the author names. It is intentionally thin: all token semantics and resolution logic live in `@toghen/lib`; this package decides only how CSS spells what lib answers.
+`@toghen/postcss` is a PostCSS plugin that turns a stylesheet's token queries into standard CSS. It writes `t()` (long form `toghen()`) as a `var()` of the token's custom property, with the value as fallback, or as the literal value. It writes `@toghen contexts` as every context's custom properties, in cascade layers; `@toghen mixins` as the mixins a component applies; `@toghen spellings` as a name for each spelling of a part and of a context; and `@toghen declare` as the custom properties of a group the author names. It is intentionally thin: all token semantics and resolution logic live in `@toghen/lib`; this package decides only how CSS spells what lib answers.
 
 The plugin emits standard CSS and no dialect of its own. A component is written as [The component model, in standard CSS](#the-component-model-in-standard-css) describes.
 
@@ -25,11 +25,11 @@ Standard PostCSS plugin pattern:
 export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
   return {
     postcssPlugin: '@toghen/postcss',
-    Once(root, { result }) { /* the retired options, reported once per stylesheet */ },
+    Once(root, { result }) { /* the retired options, reported once per stylesheet; then @toghen mixins and spellings, written */ },
     Rule(rule, { result }) { /* a retired selector: reported, and left as written */ },
     Declaration(decl, { result }) { /* toghen(path[ as value][, mode]) and t(…) in a value */ },
     AtRule: {
-      toghen(atRule, { result }) { /* @toghen contexts | mixins | declare; anything else is reported and left in place */ },
+      toghen(atRule, { result }) { /* @toghen contexts | declare, written; mixins | spellings that Once did not meet, reported; anything else is reported and left in place */ },
       t(atRule, { result }) { /* the same, short form */ },
       '*'(atRule, { result }) { /* a t() in any other at-rule's parameters: reported, never read */ },
     },
@@ -45,7 +45,7 @@ The `Rule` visitor reads a selector only to report the retired ones. Any other s
 A call is found in a declaration value with one pattern, long and short form alike, only where a function name can start. A string and an unquoted `url()` are matched first and whole, so a `t(` inside one is text, as `url("img/t(1).png")` is in CSS:
 
 ```regex
-/("(?:[^"\\]|\\[\s\S])*"?|'(?:[^'\\]|\\[\s\S])*'?|(?<![\w-])[uU][rR][lL]\((?!\s*["'])[^)]*\)?)|(?<![\w-])(?:toghen|t)\(\s*([^,)]+?)(?:\s*,\s*([^)]+?))?\s*\)/g
+/("(?:[^"\\]|\\[\s\S])*"?|'(?:[^'\\]|\\[\s\S])*'?|(?<![\w-])[uU][rR][lL]\((?!\s*["'])[^)]*\)?)|(?<![\w-])(?:toghen|t)\(([^,)]*)(?:,([^)]*))?\)/g
 ```
 
 **Capture groups:**
@@ -53,13 +53,15 @@ A call is found in a declaration value with one pattern, long and short form ali
 2. `path`: the token path, with ` as value` after it when given (e.g., `colors.primary.blue as value`)
 3. `mode`: optional context (e.g., `theme=dark`)
 
+The path and the mode are trimmed where they are read, not by the pattern. Either can be empty in the match, so `t()` and `t(path,)` are reported as an unknown path and an unknown mode are, and never pass in silence.
+
 Each match goes through one function, `read()`. It resolves the path, takes the context from the call or the default, and prints the value in the form the position and `as value` decide: a literal, a `var()` of the property, or, under `references: 'var'`, a `var()` of the first hop. `system.resolveValue()` is one step of it, never the whole.
 
-Four at-rules are directives: `@toghen contexts`, `@toghen mixins`, `@toghen spellings` and `@toghen declare`. Any other `@toghen` at-rule is reported with one sentence naming its replacement, and stays in place. A directive is replaced by what it writes, and every node it writes carries the directive's `source`, so a warning about it and a source map both point at the directive. What it writes is output: the plugin does not read it again.
+Four at-rules are directives: `@toghen contexts`, `@toghen mixins`, `@toghen spellings` and `@toghen declare`. Any other `@toghen` at-rule is reported with one sentence, and stays in place. The sentence names its replacement, or says what is missing: a word, or a word in lower case. A directive is replaced by what it writes, and every node it writes carries the directive's `source`, so a warning about it and a source map both point at the directive. What it writes is output: the plugin does not read it again.
 
 ### Short forms
 
-`t()` is `toghen()`, and `@t` is `@toghen`, with everything after it unchanged: `@t contexts`, `@t mixins` and `@t declare`. They are aliases, not replacements. The long forms stay, because existing stylesheets and the documentation use them.
+`t()` is `toghen()`, and `@t` is `@toghen`, with everything after it unchanged: `@t contexts`, `@t mixins`, `@t spellings` and `@t declare`. They are aliases, not replacements. The long forms stay, because existing stylesheets and the documentation use them.
 
 **`t(` is matched as a whole name.** CSS function names end in `t(` often (`inset(`, `rect(`, `repeat(`, `format(`), so `t(` counts only where a function name can start: at the beginning of a value or after whitespace, a comma, `(`, `/` or an operator, never after a letter, a digit, `-` or `_`. The same boundary applies to `toghen(`.
 
@@ -70,6 +72,7 @@ Four at-rules are directives: `@toghen contexts`, `@toghen mixins`, `@toghen spe
 - The plugin receives a pre-built `DesignSystem` via options; it does **not** load tokens from disk
 - No filesystem assumptions: the caller is responsible for token loading and resolver setup
 - This keeps the plugin stateless and testable
+- One plugin can run on many stylesheets, and the system can change between two of them. What the parts re-point is worked out again at each `@toghen mixins`, so the mixins and the reads after them agree
 
 ### Error modes
 
@@ -140,9 +143,10 @@ needs no code for it, because each member's shape already has a spelling.
 
 A family name is written bare only when it is a single CSS identifier or a generic family. Anything else is quoted, so `"Icon Sans"` and `"Helvetica Neue"` keep the quotes the author wrote, and a name that is a keyword as a whole (`inherit`, `initial`, `unset`, `revert`, `default`) is never read as one.
 
-- **Quoted:** a name containing a space, a name that is not a single identifier (a digit first, punctuation), and a name that is a CSS-wide or reserved keyword (`inherit`, `initial`, `unset`, `revert`, `revert-layer`, `default`). Double quotes, a double quote inside the name escaped.
+- **Quoted:** a name containing a space, a name that is not a single identifier (a digit first, punctuation), and a name that is a CSS-wide or reserved keyword (`inherit`, `initial`, `unset`, `revert`, `revert-layer`, `default`). Double quotes, with a backslash, a double quote and a line break inside the name escaped (`\\`, `\"`, `\a `): the value is a font's name, not CSS text, so a CSS escape written in it by hand is not read as one.
 - **Bare:** a single identifier that is not a keyword (`Inter`), a generic family (`serif`, `sans-serif`, `monospace`, `cursive`, `fantasy`, `system-ui`, `ui-serif`, `ui-sans-serif`, `ui-monospace`, `ui-rounded`, `math`, `emoji`, `fangsong`), and a `var()`.
-- **Everywhere a family is spelled:** the `font` shorthand, a `font-family` longhand, a single `toghen()` read of a `fontFamily` token, and a typography member's family. One function spells them.
+- **Everywhere a family is spelled:** the `font` shorthand, a `font-family` longhand, a single `toghen()` read of a `fontFamily` token, one name of it read by its index (`font.stack.0`), and a typography member's family. One function spells them.
+- **A list that refers to another list:** the reference stands in its place, once. Under `references: 'var'`, `["{font.brand}", "serif"]` is written `var(--font-brand), serif`. An index counts in the resolved list, so `font.body.1` can be a name of the list referred to, and is then written as that name.
 - **Not chosen:** quoting only what is strictly needed (it leaves `Icon Sans` bare and loses the author's quotes), and quoting every non-generic family (`Inter` included), which moves the most output for no gain. Both spellings are valid CSS, so no rendering changes.
 
 ### References kept as `var()`
@@ -345,7 +349,7 @@ end its comment early.
 
 A query asks which token, in which context, and printed how. Three things decide the printed form: the option that governs a composite or a typography token, the position of the query, and `as value`.
 
-- **A plain read** writes `var(--name, literal)`: the custom property the token is declared under, with the default context's literal as fallback. A token with no property of its own writes the literal, or under `references: 'var'` the `var()` of its first hop.
+- **A plain read** writes `var(--name, literal)`: the custom property the token is declared under, with the default context's literal as fallback, or under `references: 'var'` the `var()` of the first hop. A token with no property of its own writes the literal, or under `references: 'var'` the `var()` of its first hop.
 - **`as value`** writes the literal in any position. A context after the path writes the literal too, whatever `references` says: the author chose the value, and a `var()` would hand the choice back to the cascade. `as value` is the only form. A token path never holds a space, so a form cannot be mistaken for part of the path.
 - **A composite member** has a property of its own when mdn-data lists a longhand for it: `border` has `border-width`, `border-style` and `border-color`. The plugin takes longhands from mdn-data, not from a table. `@toghen declare` and `@toghen contexts` declare those properties beside the composite's own, unless `composites: 'shorthand'` is set.
 - **A typography token** is declared member by member under `typography: 'block'` (the default), and as `font` plus the members the shorthand cannot carry under `'font'`.
@@ -354,7 +358,7 @@ A value with no CSS spelling is refused, never written as text. The plugin repor
 
 ### Chains
 
-The output is specified rule by rule in [reference.md](./reference.md#bind) and worked in the [guide](./guide.md#make-a-token-follow-two-modifiers). This section holds the reasons. It reads what `@toghen/lib` builds (`contextsOf`, `dependsOn`, `step`, `valueAt`; see [lib's specs.md](https://codeberg.org/Toghen/lib/src/branch/main/specs.md#querying-one-token-across-contexts)), and the tests are in `test/chain.test.ts`.
+The output is specified rule by rule in [reference.md](./reference.md#bind) and worked in the [guide](./guide.md#make-a-token-follow-two-modifiers). This section holds the reasons. It reads what `@toghen/lib` builds (`contextsOf`, `dependsOn`, `valueAt`; see [lib's specs.md](https://codeberg.org/Toghen/lib/src/branch/main/specs.md#querying-one-token-across-contexts)), and the tests are in `test/chain.test.ts`.
 
 **Why chains.** Complete blocks add the modifiers up; they do not combine them. A token whose value in one modifier's context falls through to a reference that varies on another modifier is written in both modifiers' blocks, and where both apply the later block wins whole.
 
@@ -364,7 +368,9 @@ With `references: 'var'`, the plain form writes a declaration in the inner modif
 
 The reason is how CSS binds, as described under *Declaring a context*: a `var()` in a custom property is substituted on the element where the property is declared and descendants inherit the result, so a value composed on the outer element cannot see a modifier set on an inner one. Only a property declared again, on the inner element, can. Re-declaring everything that depends on a modifier in that modifier's blocks is therefore the rule, and `dependsOn` says what depends. A chain is the form in which re-declaring is correct: the conditional parts (the links) are separate properties, each written only by its own modifier, and the unconditional composition (the head) is the same text in every block, so a block can re-declare it without knowing what any other modifier is set to.
 
-**Why built from lib's factoring and not derived here.** Which tokens have links, which modifier is home to each, and what a context says is the factoring, and lib owns it. This package spells it. It does not read the document's sets or contexts, and it asks lib three things only: `contextsOf` (links, steps, base, holes, the report of tokens it cannot factor), `dependsOn` (which blocks a token belongs in) and, to read a value where lib answers early, `valueAt`.
+**Text styles and members.** A text style and the member properties of a composite are not chained: a chain belongs to a token's own property. The rule above still holds for a member whose text is one `var()` in every context, so it is declared again in the blocks of every modifier that changes its value. The modifiers are asked of the member, not of its token: its value is read with lib's `valueAt` under each combination of the modifiers its token depends on, so a border's colour is not written again where only its width changes. A member whose text changes is not: a block that wrote it with the other modifiers at their defaults would undo, on one element, what another modifier says. It stays in the blocks where its value changes, and a warning names it when a second modifier changes it, by its text or through a reference. A composite is given whole, so a later modifier that repeats a member at its default counts too: it undoes the earlier one's. No block of that modifier writes the member, so the warning for a token that changes under two modifiers, which reads the blocks, cannot see it under `'resolve'`: this warning is given there as well. A literal member that one modifier changes is right as it is, and gets none.
+
+**Why built from lib's factoring and not derived here.** Which tokens have links, which modifier is home to each, and what a context says is the factoring, and lib owns it. This package spells it. It does not read the document's sets or contexts, and it asks lib three things only: `contextsOf` (links, steps, base, holes, the report of tokens it cannot factor), `dependsOn` (which blocks a token belongs in) and `valueAt` (what a member's value is under a combination of contexts).
 
 **Why opt-in.** A chain is more custom properties and more declarations, and a system whose modifiers always sit on one element (the root) gets nothing from it. The default output stays what existing stylesheets were written against; `bind: 'chain'` is for a system that sets modifiers on different elements, which is what a theme on a panel inside a density on a page is. It is an option beside `references` because it is how the same tokens are bound, not what they are.
 
@@ -481,7 +487,7 @@ A child group's mixin is applied where the child sits. An author who needs the c
 
 *What a component stylesheet becomes.* An author writes `.button { display: inline-flex; @apply --button; }`. `@apply` is valid only in a style rule and expands in place. `&` becomes the applying rule's selector, so one mixin serves any selector. A child group under a part is a plain group with a mixin of its own. Its tokens with a twin at rest are re-pointed by the part's rule. Those without a twin are written only in the child's own mixin, and the author applies it where the child sits, for example `.button:active .button-icon { @apply --button-pressed-icon; }`.
 
-*What a part rule writes.* A part token with a twin at rest re-points the twin's local property, `--_<name>`, which the rest reads before the twin's custom property. The rest declaration is written once, and anything inside that reads it follows. A part token with no twin sets its property directly in the part.
+*What a part rule writes.* A part token with a twin at rest re-points the twin's local property, `--_<name>`, which the rest reads before the twin's custom property. The rest declaration is written once, and anything inside that reads it follows. A part token with no twin sets its property directly in the part. A text style is taken member by member: a member that the style at rest lacks, such as a letter spacing, has for twin the token beside the style that writes the same property (`letterSpacing`), since a declaration in the part would beat every part that re-points that token. Where there is none it has no twin, and the part sets its property.
 
 *Reading the cascade.* Three decisions stack on one element, in order. The modifier's block, in the author's layer, sets the roles. The component's rest rule reads its properties. The part's rule, on the same element, re-points a property, and wins there because it is declared there, while the modifier still reaches it because the part's value is itself a `var()` of a role. Between parts, a rule with more parts comes later, then the core's tie order decides, as above. A hand-written variant class outside the document is the author's to order.
 
@@ -507,7 +513,7 @@ Issues from the second real consumer, ruled after the model landed.
 
 Eight issues from the second consumer, filed after the model landed. Read together they share one cause. The model hands work to others: the mixins polyfill expands what Toghen names, `@toghen contexts` declares the properties a read names, the cascade orders what a mixin nests. Toghen did not check the hand-over. Six items below check it or make it hold. One more, the error that stops every group, is the same habit seen from the vocabulary's side and has its lib half in [lib's specs](https://codeberg.org/Toghen/lib/src/branch/main/specs.md#worlds-and-parts). Two needs came from reading the CSS Mixins draft and cssdb during the ruling: `@contents` and named spellings.
 
-- **One pipeline** (*built*). `postcss([toghen({ system }), postcssMixins()])` left every `@apply` unexpanded. The polyfill does all its work in its `Once` hook, and PostCSS runs every plugin's `Once` before any plugin's node visitors, so the polyfill read the stylesheet before Toghen's `AtRule` visitor had written a mixin. The plugin now writes the output of `@toghen mixins` (and `@t mixins`) in its own `Once`, which runs before the polyfill's because Toghen is listed first. Every other directive and `t()` stay in the visitors. Listed after the polyfill, Toghen still writes its mixins, and nothing expands them; the guide says the order. *Proof:* every test in `parts.test.ts` and `mixins.test.ts` that expands through the polyfill runs in one pipeline, and one test shows the two-pass form gives the same CSS. *Not chosen:* documenting two passes as the way. It works, but it re-parses Toghen's output, which is also where the trailing space below most likely comes from.
+- **One pipeline** (*built*). `postcss([toghen({ system }), postcssMixins()])` left every `@apply` unexpanded. The polyfill does all its work in its `Once` hook, and PostCSS runs every plugin's `Once` before any plugin's node visitors, so the polyfill read the stylesheet before Toghen's `AtRule` visitor had written a mixin. The plugin now writes the output of `@toghen mixins` (and `@t mixins`) in its own `Once`, which runs before the polyfill's because Toghen is listed first. Every other directive and `t()` stay in the visitors. Listed after the polyfill, Toghen still writes its mixins, and nothing expands them; the guide says the order. A `@toghen mixins` or `@toghen spellings` that a plugin listed later adds, as an import plugin does, comes after that `Once`: writing it then would be too late for the polyfill, so the visitor reports it and says to list that plugin first. *Proof:* every test in `parts.test.ts` and `mixins.test.ts` that expands through the polyfill runs in one pipeline, and one test shows the two-pass form gives the same CSS. *Not chosen:* documenting two passes as the way. It works, but it re-parses Toghen's output, which is also where the trailing space below most likely comes from.
 - **A trailing space in a copied custom property** (*built: a test only*). The consumer saw `--button-color: var(--t-text) ;` after the polyfill. Not reproduced here: neither Toghen's nodes nor the polyfill's copies carry one. PostCSS keeps the whitespace before a `;` or `}` in a custom property's value when it parses text, so a re-parse of formatted output can add it. One pipeline removes the re-parse. *Proof:* one test runs a formatted stylesheet through one pipeline and asserts that no custom property's value ends in whitespace. If the consumer still sees it, the issue asks for the input.
 - **A mixin name written twice is an error** (*built*). Paths map to names with the custom-property rule, which is not injective: `fact.strip` and `fact-strip` are both `--fact-strip`. The polyfill then drops both definitions and leaves `@apply --fact-strip;` unexpanded, silently. `@toghen mixins` collects the name of every mixin it writes and, when two paths give one name, reports an error naming both, whatever `onUnresolved` says: `[@toghen/postcss] "fact.strip" and "fact-strip" are both written as the mixin --fact-strip. Rename one of them, or give propertyName an injective rule.` It writes neither definition. The `--when-<modifier>-<context>` mixins count, so a group named `when-theme-dark` collides with that context's mixin. *Why always an error:* the CSS Mixins draft (8 October 2026) gives two `@mixin` rules of one name the cascade's answer, the later one in a layer wins, as two declarations of one property. The ruling keeps the error anyway: a name written twice is never what the author meant, and today's polyfill breaks both. *Not chosen:* a warning under `onUnresolved`, as for two properties of one name.
 - **A read's fallback follows `references`** (*built*). `t(path)` and every mixin body write `var(--name, fallback)`. The fallback was always the literal of the default context. It is now the token's value as `references` writes it: the literal under `'resolve'` (unchanged), and under `'var'` the reference as a `var()` of its first hop, as `@toghen contexts` writes the token's own declaration. `t(hue.soft.bg)`, where the token is `{palette.orange.100}`, writes `var(--hue-soft-bg, var(--palette-orange-100))` under `'var'`. A token whose value is no reference writes its literal either way. *Why:* a group that is only read, never put into `@toghen contexts`, has properties nothing declares; with a literal fallback it rendered, but lost the palette step and its theming. Toghen cannot see which stylesheet declares what, so it cannot warn. Under `'var'` the author has already accepted that a referenced token is declared. *Not chosen:* the whole chain ending in the literal (`var(--a, var(--b, #fce7d8))`), which never breaks but lengthens every read by one level per alias; a warning, which Toghen has no way to give. *Proof:* tests in the W3C structured shapes under both settings, and the plugin's own stylesheet rebuilt with no `[object Object]` and no unresolved `toghen(`.
@@ -575,7 +581,7 @@ DesignSystem
 ### Relationship with other packages
 
 - **`@toghen/lib`** provides the `DesignSystem`, resolution behavior, and type semantics.
-- **`@toghen/figma`**'s build is this package's consumer in the workspace: it writes the plugin's stylesheet from `toghen-ui`'s tokens.
+- **`@toghen/ui`** is this package's consumer: its build writes the stylesheet of the Figma plugin's screen from its own tokens.
 - **`@toghen/figma`** shares the same upstream token model but targets Figma instead of CSS.
 
 ---
@@ -589,26 +595,31 @@ DesignSystem
 2. For each match, read(): split the path, the form after `as` and the context
 3. Resolve the path through lib's resolveValue() first, so a bad path fails with lib's message
 4. Print it: the literal when `as value` is given or a context is passed; otherwise var() of the token's
-   property with the literal as fallback, unless the declaration is that property (a cycle); otherwise,
+   property, with the literal or under references: 'var' the var() of the first hop as fallback, unless the declaration is that property (a cycle); otherwise,
    under references: 'var', var() of the first hop; otherwise the literal
 5. On error, apply the error mode (warn, throw, ignore)
 ```
 
-**A directive: `@toghen contexts`, `@toghen mixins`, `@toghen declare`**
+**A directive: `@toghen contexts`, `@toghen mixins`, `@toghen spellings`, `@toghen declare`**
 
 ```
-1. PostCSS calls AtRule.toghen(atRule) for each @toghen (and AtRule.t, its alias)
-2. contexts and mixins take an optional collection and no form; declare takes a path, an optional
-   context and `from`. A form is refused
-3. mixins is refused inside a rule or a layer. contexts is refused inside a rule, and writes into the
-   layer it stands in, with an order statement in resolution order
+1. Once reports the retired options, then writes each @toghen mixins and @toghen spellings (and @t, the
+   alias). PostCSS then calls AtRule.toghen(atRule), or AtRule.t, for each directive left: contexts and
+   declare are written, and a mixins or spellings that Once did not meet is reported
+2. contexts takes an optional path, mixins and spellings an optional collection, and in a system of
+   several collections each needs one named; declare takes a path, an optional context and `from`. A
+   form is refused
+3. mixins and spellings are refused inside a rule or a layer. contexts is refused inside a rule, and
+   writes into the layer it stands in, with an order statement in resolution order
 4. contexts writes the defaults, then one complete block per context of each modifier. A block holds
    every token its modifier varies, measured on resolved values. registerProperties adds the @property rules
 5. mixins walks the groups and typography tokens of the collection in document order, then writes the
    --when- mixins of the contexts
-6. A failure goes through onUnresolved. On warn and ignore the at-rule stays in the output
-7. Any other @toghen at-rule is reported with the sentence for its replacement, and stays where it is
-8. Once reports the retired options; Rule reports a retired selector and leaves it as written
+6. spellings names the values of the vocabulary, the root first, then the contexts. It writes the
+   selectors, then the media, then a comment for each spelling left out
+7. A failure goes through onUnresolved. On warn and ignore the at-rule stays in the output
+8. Any other @toghen at-rule is reported with the sentence for its replacement, or for the word that is
+   missing or in capitals, and stays where it is. Rule reports a retired selector and leaves it as written
 ```
 
 ---

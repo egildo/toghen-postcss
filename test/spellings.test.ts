@@ -86,6 +86,16 @@ describe('@toghen spellings', () => {
     assert.doesNotMatch(out.css, /ui-checkbox-state-hover/);
   });
 
+  it('names a @media spelled over two lines, or with no space after its name', async () => {
+    const vocabulary = { input: { fine: '@media (pointer: fine)\n  and (hover: hover)', coarse: '@media(pointer: coarse)' } };
+    const out = await toghen('@toghen spellings;', doc(vocabulary));
+    assert.match(
+      out.css,
+      /@custom-media --input-fine \(pointer: fine\) and \(hover: hover\); @custom-media --input-coarse \(pointer: coarse\);/,
+    );
+    assert.doesNotMatch(out.css, /no named form/);
+  });
+
   it('is an error, always, when two spellings are written as one name', async () => {
     // a vocabulary axis named for a context: `--theme-dark` twice, as selectors
     const vocabulary = { theme: { dark: '.dark' } };
@@ -102,6 +112,20 @@ describe('@toghen spellings', () => {
     assert.match(inRule.warnings[0], /Cannot write the spellings of "ds" inside a rule/);
     const inLayer = await toghen('@layer tokens { @toghen spellings; }');
     assert.match(inLayer.warnings[0], /Cannot write the spellings of "ds" inside a layer/);
+  });
+
+  it("refuses a vocabulary that lib refuses, with lib's sentence, and leaves the directive", async () => {
+    for (const vocabulary of [{ state: { hover: 5 } }, { state: ':hover' }, [':hover'], ':hover']) {
+      const out = await toghen('@toghen spellings;', doc(vocabulary));
+      assert.deepEqual(out.warnings, [
+        '[@toghen/postcss] Cannot write the spellings of "ds": Invalid parts vocabulary on the document root: expected an object of axes, each an object of value -> spelling string.',
+      ]);
+      assert.equal(out.css, '@toghen spellings;');
+    }
+    const group = await toghen('@toghen spellings;', doc(VOCABULARY, { checkbox: parts({ state: { pressed: 5 } }) }));
+    assert.match(group.warnings[0], /Invalid parts vocabulary on group 'ui\.checkbox'/);
+    // `false` is no vocabulary, and no mistake
+    assert.deepEqual((await toghen('@toghen spellings;', doc(VOCABULARY, { checkbox: parts(false) }))).warnings, []);
   });
 
   it('also answers to @t, and refuses a collection that is not one', async () => {

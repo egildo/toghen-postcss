@@ -128,6 +128,20 @@ describe("a group's mixin nests its parts", () => {
     );
   });
 
+  it('puts a part inside an at-rule spelled over two lines, or with no space after its name', async () => {
+    for (const [fine, written] of [
+      ['@media (pointer: fine)\n  and (hover: hover)', '@media (pointer: fine) and (hover: hover)'],
+      ['@media(pointer: fine)', '@media (pointer: fine)'],
+    ]) {
+      const button = { ...parts({ input: { fine } }), color: color('{color.paper}'), fine: { color: color('{color.ink}') } };
+      const out = await toghen('@toghen mixins;', { onUnresolved: 'throw' }, doc(button));
+      assert.equal(
+        body(out.css, '--ui-button'),
+        `--_ui-button-color: initial; color: var(--_ui-button-color, var(--ui-button-color, #ffffff)); @contents; ${written} { --_ui-button-color: var(--ui-button-fine-color, #1a1a1a) }`,
+      );
+    }
+  });
+
   it('takes the order of the parts from the vocabulary, never from the keys of the group', async () => {
     // the keys run disabled, hover; the vocabulary runs hover, pressed, disabled: the rules follow the vocabulary
     const button = {
@@ -270,6 +284,88 @@ describe("a part's mixin", () => {
       body(out.css, '--ui-button-pressed'),
       '--_ui-button-font-font-family: var(--ui-button-pressed-font-font-family, Inter, "Helvetica Neue", sans-serif); --_ui-button-font-font-size: var(--ui-button-pressed-font-font-size, 1rem); --_ui-button-font-font-weight: var(--ui-button-pressed-font-font-weight, 700); --_ui-button-font-line-height: var(--ui-button-pressed-font-line-height, 1.5)',
     );
+  });
+
+  it('sets the property of each member of its text style that has no twin at rest, in either typography setting', async () => {
+    const font = (more: object = {}) => ({
+      $type: 'typography',
+      $value: { fontFamily: ['Inter', 'sans-serif'], fontSize: rem(1), fontWeight: 400, lineHeight: 1.5, ...more },
+    });
+    const spaced = font({ letterSpacing: { value: 2, unit: 'px' } });
+    const unwritten = { ...spaced, $extensions: { 'com.toghen': { css: { write: false } } } };
+    const extra = {
+      // the rest has a text style with no letter spacing; a child group's token belongs to the child group's own mixin
+      tag: { font: font(), label: { font: font() }, hover: { font: spaced, label: { font: spaced } }, pressed: { font: unwritten } },
+      // no text style at rest: its rest comes from elsewhere
+      chip: { hover: { font: spaced }, pressed: { font: unwritten } },
+    };
+    const members = (read: (member: string, value: string) => string) =>
+      [read('font-family', 'Inter, sans-serif'), read('font-size', '1rem'), read('font-weight', '400'), read('line-height', '1.5')].join(
+        '; ',
+      );
+    const repointed = (at: string, of: string) => members((m, value) => `--_ui-${at}-${m}: var(--ui-${of}-${m}, ${value})`);
+
+    const block = await toghen('@toghen mixins;', { onUnresolved: 'throw' }, doc(defaultButton(), extra));
+    assert.equal(
+      body(block.css, '--ui-tag-hover'),
+      `${repointed('tag-font', 'tag-hover-font')}; letter-spacing: var(--ui-tag-hover-font-letter-spacing, 2px); ${repointed('tag-label-font', 'tag-hover-label-font')}`,
+    );
+    assert.equal(body(block.css, '--ui-tag-pressed'), repointed('tag-font', 'tag-pressed-font'));
+    assert.equal(
+      body(block.css, '--ui-chip-hover'),
+      `${members((m, value) => `${m}: var(--ui-chip-hover-font-${m}, ${value})`)}; letter-spacing: var(--ui-chip-hover-font-letter-spacing, 2px)`,
+    );
+    assert.equal(body(block.css, '--ui-chip-pressed'), undefined);
+
+    const short = await toghen('@toghen mixins;', { onUnresolved: 'throw', typography: 'font' }, doc(defaultButton(), extra));
+    const style = '400 1rem/1.5 Inter, sans-serif';
+    assert.equal(
+      body(short.css, '--ui-tag-hover'),
+      `--_ui-tag-font: var(--ui-tag-hover-font, ${style}); letter-spacing: var(--ui-tag-hover-font-letter-spacing, 2px); --_ui-tag-label-font: var(--ui-tag-hover-label-font, ${style})`,
+    );
+    assert.equal(
+      body(short.css, '--ui-chip-hover'),
+      `font: var(--ui-chip-hover-font, ${style}); letter-spacing: var(--ui-chip-hover-font-letter-spacing, 2px)`,
+    );
+  });
+
+  it("re-points the rest's own letter spacing where a part's text style brings one its style at rest lacks", async () => {
+    const font = (more: object = {}) => ({
+      $type: 'typography',
+      $value: { fontFamily: ['Inter', 'sans-serif'], fontSize: rem(1), fontWeight: 400, lineHeight: 1.5, ...more },
+    });
+    const spacing = (value: number) => ({ $type: 'dimension', $value: { value, unit: 'px' } });
+    const spaced = font({ letterSpacing: { value: 2, unit: 'px' } });
+    const extra = {
+      // the part's own token comes after its text style, as at rest, and so wins
+      tag: { font: font(), letterSpacing: spacing(1), hover: { font: spaced, letterSpacing: spacing(4) } },
+      // another part changes the token alone, and wins where both apply
+      chip: { font: font(), letterSpacing: spacing(1), hover: { font: spaced }, pressed: { letterSpacing: spacing(4) } },
+      // no text style at rest: the letter spacing alone has a twin
+      note: { letterSpacing: spacing(1), hover: { font: spaced, letterSpacing: spacing(4) } },
+      // the group at rest does not exist, so nothing does
+      link: { primary: { icon: { hover: { font: spaced } } } },
+      // a named style is not applied by its group, so the token beside it is not its letter spacing
+      card: { title: font(), letterSpacing: spacing(1), hover: { title: spaced } },
+    };
+    const to = (at: string, of: string, value: string) => `--_ui-${at}-letter-spacing: var(--ui-${of}-letter-spacing, ${value})`;
+    for (const typography of ['block', 'font'] as const) {
+      const out = await toghen('@toghen mixins;', { onUnresolved: 'throw', typography }, doc(defaultButton(), extra));
+      const hover = body(out.css, '--ui-tag-hover')!;
+      assert.ok(hover.endsWith(`${to('tag', 'tag-hover-font', '2px')}; ${to('tag', 'tag-hover', '4px')}`), hover);
+      assert.ok(body(out.css, '--ui-chip-hover')!.endsWith(`; ${to('chip', 'chip-hover-font', '2px')}`), out.css);
+      assert.equal(body(out.css, '--ui-chip-pressed'), to('chip', 'chip-pressed', '4px'));
+      assert.doesNotMatch(body(out.css, '--ui-card-hover')!, /letter-spacing/);
+      const note = body(out.css, '--ui-note-hover')!;
+      assert.ok(note.startsWith(to('note', 'note-hover-font', '2px')) && note.endsWith(to('note', 'note-hover', '4px')), note);
+      assert.doesNotMatch(note, /(^|; )letter-spacing/);
+      assert.match(
+        body(out.css, '--ui-link-primary-icon-hover')!,
+        /; letter-spacing: var\(--ui-link-primary-icon-hover-font-letter-spacing, 2px\)$/,
+      );
+      // an instance nested in the part starts again from its own rest
+      assert.match(body(out.css, '--ui-chip')!, /--_ui-chip-letter-spacing: initial;/);
+    }
   });
 
   it('writes mixins in document order, a part after the group it belongs to', async () => {
