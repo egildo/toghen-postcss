@@ -256,6 +256,94 @@ describe('@toghen contexts', () => {
   });
 });
 
+describe('a token that points elsewhere in a context, and lands on the same value', () => {
+  // dark changes `ink`, and points `line` and the colour of `card.border` at `rule`, which has the value `ink` had
+  const border = (tint: string) => ({ $type: 'border', $value: { width: px(1), style: 'solid', color: tint } });
+  const pointing = (css: Record<string, unknown>): ResolverDocument => ({
+    version: '2025-11-01',
+    name: 'ds',
+    sets: {
+      base: {
+        sources: [
+          {
+            ink: { $type: 'color', $value: srgb(0.2) },
+            rule: { $type: 'color', $value: srgb(0.2) },
+            twin: { $type: 'color', $value: srgb(0.2) },
+            line: { $type: 'color', $value: '{ink}' },
+            still: { $type: 'color', $value: '{rule}' },
+            card: { border: border('{ink}') },
+            fixed: { border: border('{rule}') },
+          },
+        ],
+      },
+    },
+    modifiers: {
+      theme: {
+        default: 'light',
+        contexts: {
+          light: [],
+          dark: [
+            {
+              ink: { $value: srgb(1) },
+              line: { $value: '{rule}' },
+              still: { $value: '{twin}' },
+              card: { border: border('{rule}') },
+              fixed: { border: border('{twin}') },
+            },
+          ],
+        },
+        $extensions: { 'com.toghen': { css } },
+      },
+    },
+    resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }],
+  });
+  const BLOCKS = { contexts: { dark: { selector: '.dark' } } };
+  // `still` and `fixed` point elsewhere too, and nothing they name changes: their text left standing is right
+  const DARK = '--ink: #ffffff; --line: var(--rule); --card-border: 1px solid var(--rule); --card-border-color: var(--rule)';
+
+  it("is written in the context's block, with the member of a border, under references: 'var'", async () => {
+    const out = await run('@toghen contexts ds;', pointing(BLOCKS), { references: 'var' });
+    assert.equal(out.css.split('.dark { ')[1], `${DARK} }`);
+    assert.deepEqual(out.warnings, []);
+  });
+
+  it('is written by @toghen declare, with and without from', async () => {
+    const out = await run(
+      '.dark { @toghen declare ds, theme=dark; } .dark .light { @toghen declare ds.line, theme=light from theme=dark; }',
+      pointing(BLOCKS),
+      { references: 'var' },
+    );
+    assert.equal(out.css, `.dark { ${DARK}; } .dark .light { --line: var(--ink); }`);
+  });
+
+  it('is a pair for a modifier written with light-dark()', async () => {
+    const out = await run(
+      '@toghen contexts ds.line; @toghen contexts ds.still;',
+      pointing({ lightDark: { light: 'light', dark: 'dark' } }),
+      { references: 'var' },
+    );
+    assert.equal(out.css, ':root { --line: light-dark(var(--ink), var(--rule)) } :root { --still: var(--rule) }');
+  });
+
+  it('is written member by member where the whole value is a reference: the member that would follow, and no other', async () => {
+    const d = pointing(BLOCKS);
+    const base = (d.sets as any).base.sources[0];
+    base.frame = { border: border('{rule}') };
+    base.mirror = { border: border('{rule}') };
+    base.soft = { border: { $type: 'border', $value: '{frame.border}' } };
+    const dark = (d.modifiers as any).theme.contexts.dark[0];
+    dark.frame = { border: { $value: { ...border('{rule}').$value, width: px(3) } } };
+    dark.soft = { border: { $value: '{mirror.border}' } };
+    const out = await run('@toghen contexts ds.soft;', d, { references: 'var' });
+    assert.match(out.css, /\.dark \{ --soft-border: var\(--mirror-border\); --soft-border-width: var\(--mirror-border-width\) \}$/);
+  });
+
+  it("is left out under references: 'resolve', where the value is written", async () => {
+    const out = await run('@toghen contexts ds;', pointing(BLOCKS));
+    assert.match(out.css, /\.dark \{ --ink: #ffffff \}$/);
+  });
+});
+
 describe("a context named 'default'", () => {
   it('is read by its name where another context is the default', async () => {
     const d = doc(DENSITY);

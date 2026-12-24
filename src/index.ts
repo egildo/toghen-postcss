@@ -991,13 +991,13 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
    * token under a group (or one token), named by `propertyName` and written as
    * `toghen()` would write it.
    *
-   * Named with a mode other than its base, it writes only the tokens whose
-   * resolved value differs from the base's. The base is the context the rule
+   * Named with a mode other than its base, it writes only the tokens that
+   * vary between the two (see `varies`). The base is the context the rule
    * sits inside: the default mode unless `from` names another. CSS substitutes a `var()` where
    * the custom property is declared, not where it is used, so a context scoped
    * to a subtree must re-declare what depends on a changed token too, and its
-   * written `var()` does not change. Comparing resolved values finds exactly
-   * that set. See specs.md §Declaring a context.
+   * written `var()` does not change. Comparing resolved values finds
+   * those. See specs.md §Declaring a context.
    */
   function declare(
     atRule: Node,
@@ -1085,7 +1085,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
 
   /**
    * The custom properties for the tokens under `path` in `mode`: all of them,
-   * or, given a `base`, those whose resolved value differs from the base's.
+   * or, given a `base`, those that vary from it (see `varies`).
    */
   function declarations(
     atRule: Node,
@@ -1137,7 +1137,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
             }
             return holder === undefined;
           })
-          .filter(([, member]) => (!onlyChanged || !sameIn(member, mode, base!)) && (!only || only(member)))
+          .filter(([, member]) => (!onlyChanged || varies(member, mode, base!)) && (!only || only(member)))
           .map(([prop, member, token]) => ({
             prop,
             value: declared(atRule, result, member, mode),
@@ -1293,17 +1293,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       if (!pair) continue;
       const [lightMode, darkMode] = [pair.light, pair.dark].map((c) => collection.modeNamed(`${modifier.name}=${c}`));
       const [lit, dim] = [lightMode, darkMode].map((mode) =>
-        declarations(
-          atRule,
-          result,
-          path,
-          mode,
-          undefined,
-          (lookup) => !sameIn(lookup, lightMode, darkMode),
-          undefined,
-          undefined,
-          members,
-        ),
+        declarations(atRule, result, path, mode, undefined, (lookup) => varies(lookup, lightMode, darkMode), undefined, undefined, members),
       );
       // Varied by the text written, not the resolved value: under references: 'var' a shadow reading a themed colour is the same in both.
       const dark = dim.filter((d) => lit.some((l) => l.prop === d.prop && l.value !== d.value));
@@ -1358,9 +1348,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     for (const modifier of modifiers) {
       // Written with light-dark(): no blocks, no sublayer, and no spelling to ask for (its pairs are in the defaults).
       if (getLightDark(modifier)) continue;
-      // The tokens this modifier varies: not the same CSS in all its contexts, the others at their defaults.
+      // The tokens this modifier varies: not the same CSS in all its contexts, the others at their defaults. Each context is
+      // compared with every other: `varies` can hold between two that both match the first.
       const modes = modifier.contexts.map((context) => collection.modeNamed(`${modifier.name}=${context}`));
-      const compared = (lookup: string) => modes.some((m) => !sameIn(lookup, m, modes[0]));
+      const compared = (lookup: string) => modes.some((m, i) => modes.slice(0, i).some((n) => varies(lookup, m, n)));
       // With chains and `var()`, a token is in the blocks of every modifier it depends on, which the comparison can miss.
       const varied = (lookup: string) => {
         const depends = references === 'var' ? plan?.dependsOn(lookup) : undefined;
@@ -2153,6 +2144,26 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         return written;
       },
     };
+  }
+
+  /**
+   * Whether a path is written again where one of two modes takes the place of the other: its value differs, or, under
+   * `references: 'var'`, its text does and something the text refers to has another value, which the text left standing
+   * would follow. A text that differs while all it refers to stays the same is right as it stands.
+   */
+  function varies(lookup: string, a: string, b: string): boolean {
+    if (!sameIn(lookup, a, b)) return true;
+    if (references !== 'var' || write(lookup, a) === write(lookup, b)) return false;
+    const { owner, rest } = ownerOf(lookup);
+    const at = rest.join('.');
+    const within = (inner: string, outer: string) => outer === '' || inner === outer || inner.startsWith(`${outer}.`);
+    return [a, b].some((mode) =>
+      system.referencesOf(owner, mode).some((ref) => {
+        if (within(ref.at, at)) return !sameIn(ref.to, a, b);
+        // The reference stands above the member: what is read is that member of its target.
+        return within(at, ref.at) && !sameIn([ref.to, ...rest.slice(ref.at === '' ? 0 : ref.at.split('.').length)].join('.'), a, b);
+      }),
+    );
   }
 
   /** Whether a token writes the same resolved CSS in two modes. Anything that fails to compare is a difference. */
