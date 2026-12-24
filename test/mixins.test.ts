@@ -360,7 +360,7 @@ describe('@toghen mixins: a member with no CSS spelling', () => {
   const shape = (path: string) =>
     `[@toghen/postcss] Cannot write token "${path}": No CSS serialisation for a value of shape { color, position }.`;
 
-  it('is reported once, naming the token and its shape, and the rest of the mixin is written', async () => {
+  it('is reported once, naming the token and its shape, leaves a comment in its place, and the rest of the mixin is written', async () => {
     const out = await toghen('@toghen mixins;', {}, card());
     assert.deepEqual(
       out.warnings.map((w) => w.slice(0, w.indexOf('.', w.indexOf('shape')) + 1)),
@@ -368,10 +368,22 @@ describe('@toghen mixins: a member with no CSS spelling', () => {
     );
     assert.match(
       ruleOf(out.css, '--card') ?? '',
-      /background-color: var\(--_card-background-color, var\(--card-background-color, #ffffff\)\); @contents; &:where\(:hover\) \{ --_card-background-color: var\(--card-hover-background-color, #1a1a1a\) \}/,
+      /background-color: var\(--_card-background-color, var\(--card-background-color, #ffffff\)\); \/\* background-image is left out: "ds\.card\.backgroundImage" cannot be written in CSS\. \*\/ @contents; &:where\(:hover\) \{ --_card-background-color: var\(--card-hover-background-color, #1a1a1a\); \/\* background-image is left out: "ds\.card\.hover\.backgroundImage" cannot be written in CSS\. \*\/ \}/,
     );
-    assert.match(ruleOf(out.css, '--card-hover') ?? '', /--_card-background-color: var\(--card-hover-background-color, #1a1a1a\)/);
+    assert.match(
+      ruleOf(out.css, '--card-hover') ?? '',
+      /--_card-background-color: var\(--card-hover-background-color, #1a1a1a\); \/\* background-image is left out/,
+    );
     assert.doesNotMatch(out.css, /(?<!-)background-image:|--_card-background-image: var/);
+  });
+
+  it('leaves the comment where nothing else is in the mixin, and under onUnresolved: ignore', async () => {
+    const out = await toghen('@toghen mixins;', { onUnresolved: 'ignore' }, doc({}, { hero: { backgroundImage: GRADIENT } }));
+    assert.deepEqual(out.warnings, []);
+    assert.match(
+      ruleOf(out.css, '--hero') ?? '',
+      /^ \/\* background-image is left out: "ds\.hero\.backgroundImage" cannot be written in CSS\. \*\/ @contents $/,
+    );
   });
 
   it('stops the build under onUnresolved: throw', async () => {
