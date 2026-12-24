@@ -368,6 +368,93 @@ describe("a part's mixin", () => {
     }
   });
 
+  describe('gives a text style whole', () => {
+    const text = (more: object = {}) => ({
+      $type: 'typography',
+      $value: { fontFamily: ['Inter', 'sans-serif'], fontSize: rem(1), fontWeight: 400, lineHeight: 1.5, ...more },
+    });
+    const px = (value: number) => ({ value, unit: 'px' });
+    const spacing = (value: number) => ({ $type: 'dimension', $value: px(value) });
+    const TYPOGRAPHY = ['block', 'font'] as const;
+    const mixins = (tag: Record<string, unknown>, options: Partial<ToghenPluginOptions>) =>
+      toghen('@toghen mixins;', { onUnresolved: 'throw', ...options }, doc(defaultButton(), { tag }));
+
+    it('so a member of the style at rest that it leaves out has its initial value', async () => {
+      const tag = {
+        font: text({
+          letterSpacing: px(1),
+          fontStyle: 'italic',
+          textTransform: 'uppercase',
+          textDecoration: 'underline',
+          textAlign: 'end',
+        }),
+        hover: { font: text() },
+      };
+      for (const typography of TYPOGRAPHY) {
+        const out = await mixins(tag, { typography });
+        const hover = body(out.css, '--ui-tag-hover')!;
+        const rest = body(out.css, '--ui-tag')!;
+        for (const [member, own, initial] of [
+          ['letter-spacing', '1px', 'normal'],
+          ['text-transform', 'uppercase', 'none'],
+          ['text-decoration', 'underline', 'none'],
+          // the shorthand carries the font style, and resets it itself
+          ...(typography === 'block' ? [['font-style', 'italic', 'normal']] : []),
+        ]) {
+          const local = `--_ui-tag-font-${member}`;
+          assert.ok(`${hover};`.includes(`${local}: ${initial};`), hover);
+          assert.ok(rest.includes(`${local}: initial;`), rest);
+          assert.ok(rest.includes(` ${member}: var(${local}, var(--ui-tag-font-${member}, ${own}));`), rest);
+        }
+        assert.equal(hover.includes('font-style'), typography === 'block');
+        // CSS gives this one no single initial value, so it stays the one at rest
+        assert.doesNotMatch(hover, /text-align/);
+      }
+    });
+
+    it('so it takes away what another part brings, where both apply', async () => {
+      const tag = {
+        font: text(),
+        hover: { font: text({ letterSpacing: px(2) }) },
+        pressed: { font: text() },
+        // its own token says it, whatever the order of the keys
+        disabled: { letterSpacing: spacing(3), font: text() },
+      };
+      for (const typography of TYPOGRAPHY) {
+        const { css } = await mixins(tag, { typography });
+        assert.match(body(css, '--ui-tag-hover')!, /(^|; )letter-spacing: var\(--ui-tag-hover-font-letter-spacing, 2px\)$/);
+        assert.match(body(css, '--ui-tag-pressed')!, /^letter-spacing: normal; --_ui-tag-font/);
+        assert.deepEqual(body(css, '--ui-tag-disabled')!.match(/(?<!-)letter-spacing: [^;]+/g), [
+          'letter-spacing: var(--ui-tag-disabled-letter-spacing, 3px)',
+        ]);
+      }
+    });
+
+    it('so it gives the rest its own letter spacing back, where a token beside the style at rest holds it', async () => {
+      const tag = {
+        font: text(),
+        letterSpacing: spacing(1),
+        hover: { font: text({ letterSpacing: px(2) }) },
+        pressed: { font: text() },
+        disabled: { letterSpacing: spacing(3), font: text() },
+      };
+      for (const typography of TYPOGRAPHY) {
+        const { css } = await mixins(tag, { typography });
+        assert.match(body(css, '--ui-tag-pressed')!, /^--_ui-tag-letter-spacing: initial; --_ui-tag-font/);
+        assert.doesNotMatch(body(css, '--ui-tag-pressed')!, /letter-spacing: normal/);
+        assert.deepEqual(body(css, '--ui-tag-disabled')!.match(/--_ui-tag-letter-spacing: [^;]+/g), [
+          '--_ui-tag-letter-spacing: var(--ui-tag-disabled-letter-spacing, 3px)',
+        ]);
+      }
+    });
+
+    it('and takes nothing away that no mixin writes', async () => {
+      const silent = { $extensions: { 'com.toghen': { css: { write: false } } } };
+      const tag = { font: text(), hover: { font: { ...text({ letterSpacing: px(2) }), ...silent } }, pressed: { font: text() } };
+      assert.doesNotMatch(body((await mixins(tag, {})).css, '--ui-tag-pressed')!, /letter-spacing/);
+    });
+  });
+
   it('writes mixins in document order, a part after the group it belongs to', async () => {
     const out = await toghen('@toghen mixins;');
     const all = names(out.css);

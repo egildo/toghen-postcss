@@ -25,11 +25,13 @@ import {
 import { createRequire } from 'node:module';
 
 /**
- * MDN's machine-readable CSS data (`mdn-data`, CC0). It says which names are CSS properties, and each
- * shorthand's longhands (`computed`, a list for a shorthand and a keyword for the rest). Read as JSON
- * through `require`, which works the same from the built package and from the sources.
+ * MDN's machine-readable CSS data (`mdn-data`, CC0). It says which names are CSS properties, each
+ * shorthand's longhands (`computed`, a list for a shorthand and a keyword for the rest), and each property's
+ * initial value (`initial`). Read as JSON through `require`, which works the same from the built package and from the sources.
  */
-const properties: Record<string, { computed?: string | string[] }> = createRequire(import.meta.url)('mdn-data/css/properties.json');
+const properties: Record<string, { computed?: string | string[]; initial?: string | string[] }> = createRequire(import.meta.url)(
+  'mdn-data/css/properties.json',
+);
 
 /** Whether a name is a CSS property (or a custom property, which any `--name` is). */
 function isProperty(name: string): boolean {
@@ -40,6 +42,18 @@ function isProperty(name: string): boolean {
 function longhandsOf(name: string): string[] {
   const computed = Object.hasOwn(properties, name) ? properties[name].computed : undefined;
   return Array.isArray(computed) ? computed : [];
+}
+
+/**
+ * The CSS initial value of a text style's member, where mdn-data gives one keyword or number. It gives some as prose
+ * (`startOrNamelessValueIfLTRRightIfRTL`) or as a list: those have none here.
+ */
+function initialOf(member: string): string | undefined {
+  const name = cssIdentifier(member);
+  // A shorthand: mdn-data lists its longhands.
+  if (name === 'text-decoration') return 'none';
+  const initial = Object.hasOwn(properties, name) ? properties[name].initial : undefined;
+  return typeof initial === 'string' && /^[a-z0-9-]+$/.test(initial) ? initial : undefined;
 }
 
 /**
@@ -756,7 +770,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     collectionOf(path);
     const mode = rawMode ?? defaultMode;
     // Resolved first, so a bad path fails with the core's message either way.
-    system.resolveValue(path, mode);
+    valueAt(path, mode);
     const literal = write(path, mode, false);
     // The value, as asked: the property holds the value of the context it is read in, which a mode of the call is not.
     if (form === 'value' || rawMode !== undefined || inDescriptor(node)) return literal;
@@ -771,8 +785,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           `[@toghen/postcss] "${path}" does not follow a part: a part of "${whole.component}" gives "${owner}" whole, and this read keeps the member at rest. Read "${owner}" whole, or give the member a token of its own, in the group and in the part.`,
         );
     }
-    // An entry says which property it reads (a member's), or that it has none; a plain read of a declared member reads that member's.
-    const property = entry && entry.own !== undefined ? entry.own : (propertyOf(path, mode) ?? null);
+    // An entry can say which property it reads (a member's); a plain read of a declared member reads that member's.
+    const property = entry?.own ?? propertyOf(path, mode);
     // A declaration of the very property it would read (`--a: t(a)`) is not given a `var()` of itself: that is a cycle.
     if (property && (node as Declaration).prop !== property) {
       // The fallback is the token's value as `references` writes it: under 'var', the reference as a var() of its first hop.
@@ -817,11 +831,12 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
   /**
    * What a part token re-points at rest, as [the token's lookup, the twin's custom property, the twin's lookup]: the twin of
    * the token itself, then the twin of each member a typography token declares. A member the style at rest lacks has for twin
-   * the token beside it that writes the same property, such as a `letterSpacing` beside a `font`, or none.
+   * the token beside it that writes the same property, such as a `letterSpacing` beside a `font`, or none. A member only the
+   * style at rest has comes last, with the initial value the part gives it: a text style is one whole value.
    * Asked only of a token that has a twin, or that sits directly in its part.
    */
-  function twinsOf(lookup: string, twinLookup: string, mode: string | undefined): [string, string, string][] {
-    const out: [string, string, string][] = [];
+  function twinsOf(lookup: string, twinLookup: string, mode: string | undefined): [string, string, string, string?][] {
+    const out: [string, string, string, string?][] = [];
     const own = propertyOf(lookup, mode);
     const twinOwn = system.resolveToken(twinLookup, mode) ? propertyOf(twinLookup, mode) : undefined;
     if (own && twinOwn) out.push([lookup, twinOwn, twinLookup]);
@@ -830,11 +845,17 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       // Only a style that its group applies, a `font`, has its members written beside the group's other tokens.
       const dot = twinLookup.lastIndexOf('.');
       const beside = isProperty(cssIdentifier(twinLookup.slice(dot + 1))) ? group(twinLookup.slice(0, dot), mode) : [];
-      for (const member of declaredMembers(lookup, mode)) {
+      const given = declaredMembers(lookup, mode);
+      for (const member of given) {
         const twin = twinMembers.includes(member)
           ? `${twinLookup}.${member}`
           : beside.find((e) => e.prop === cssIdentifier(member))?.lookup;
         if (twin) out.push([`${lookup}.${member}`, propertyName(twin), twin]);
+      }
+      for (const member of twinMembers) {
+        const initial = given.includes(member) ? undefined : initialOf(member);
+        const twin = `${twinLookup}.${member}`;
+        if (initial !== undefined) out.push([`${lookup}.${member}`, propertyName(twin), twin, initial]);
       }
     }
     return out;
@@ -863,8 +884,45 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
   function write(path: string, mode: string | undefined, kept = references === 'var'): string {
     // Always resolved first: a missing path, a cycle or a dangling reference
     // fails here with the core's message, in either setting.
-    const resolved = system.resolveValue(path, mode);
-    return spellAs(typeAt(path, mode), kept ? withVars(path, mode) : resolved);
+    const resolved = valueAt(path, mode);
+    // A member the text style leaves out, and every style it refers to, is in no value as written.
+    return spellAs(typeAt(path, mode), kept ? (withVars(path, mode) ?? resolved) : resolved);
+  }
+
+  /**
+   * The value at a lookup path. A member that a text style leaves out, and has in another context, is its CSS initial value:
+   * a text style is one whole value, so nothing of another context's stays.
+   */
+  function valueAt(path: string, mode: string | undefined): unknown {
+    try {
+      return system.resolveValue(path, mode);
+    } catch (err) {
+      const [, owner, member] = /^(.*)\.([^.]*)$/.exec(path) ?? [];
+      if (!owner || !leftOut(owner, mode).includes(member)) throw err;
+      return initialOf(member);
+    }
+  }
+
+  /** The members of a text style that `mode` leaves out, some other mode gives, and CSS has an initial value for. */
+  function leftOut(lookup: string, mode: string | undefined): string[] {
+    const members = (m: string | undefined) => {
+      const token = system.getCollection(lookup.split('.')[0]) && system.resolveToken(lookup, m);
+      return token?.$type === 'typography' ? Object.keys(token.$value).filter((name) => token.$value[name] !== undefined) : undefined;
+    };
+    const given = members(mode);
+    if (!given) return [];
+    const all = new Set(
+      collectionOf(lookup)
+        .getModes()
+        .flatMap((m) => {
+          try {
+            return members(m) ?? [];
+          } catch {
+            return []; // a style broken in another mode is reported where that mode is written
+          }
+        }),
+    );
+    return [...all].filter((name) => !given.includes(name) && initialOf(name) !== undefined);
   }
 
   /** Whether `@toghen declare` gives this path a property of its own: a whole token, a typography one only as the `font` shorthand. */
@@ -1151,7 +1209,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
   /**
    * The members of a token that get a custom property of their own, beside its. A composite's members that have
    * a longhand (`--card-border-width`); under `typography: 'block'` those of a typography token; under
-   * `'font'` the ones the `font` shorthand cannot carry. A shadow's have none: there is no longhand to read them.
+   * `'font'` the ones the `font` shorthand cannot carry. Those of a text style are the same in every context: one that
+   * leaves a member out gives it its initial value. A shadow's have none: there is no longhand to read them.
    * What reads go by: under `composites: 'shorthand'` a composite's have none, whatever a directive's form wrote.
    */
   function declaredMembers(lookup: string, mode: string | undefined): string[] {
@@ -1162,10 +1221,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
   function memberProperties(lookup: string, mode: string | undefined): string[] {
     const token = system.resolveToken(lookup, mode);
     if (!token) return [];
-    if (token.$type === 'typography' && typography === 'font') {
-      return Object.keys(token.$value).filter((m) => !FONT_MEMBERS.has(m) && token.$value[m] !== undefined);
-    }
-    return longhands(lookup, mode).map(({ member }) => member);
+    const members = longhands(lookup, mode).map(({ member }) => member);
+    if (token.$type !== 'typography') return members;
+    return [...members, ...leftOut(lookup, mode)].filter((m) => typography === 'block' || !FONT_MEMBERS.has(m));
   }
 
   /** The members of a composite token that are written at a longhand, with the property each goes to. */
@@ -1523,7 +1581,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     const rel = (lookup: string) => lookup.slice(collection.name.length + 1);
     const full = (at: string) => `${collection.name}.${at}`;
     const relTokens = lookups.map(rel);
-    const leftOut = (prop: string, lookup: string) => comment(`${prop} is left out: "${lookup}" cannot be written in CSS.`);
+    const trace = (prop: string, lookup: string) => comment(`${prop} is left out: "${lookup}" cannot be written in CSS.`);
     // A member that cannot be written is reported, a comment stands in its place, and the rest of the mixin is written.
     const body = (entries: Entry[]): ChildProps[] =>
       entries.flatMap((e) => {
@@ -1531,7 +1589,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           return [{ prop: e.prop, value: read(reading, result, e.lookup, undefined, undefined, e) }];
         } catch (err) {
           reportOnce(atRule, result, failure(e.lookup, defaultMode, err));
-          return [leftOut(e.prop, e.lookup)];
+          return [trace(e.prop, e.lookup)];
         }
       });
 
@@ -1593,7 +1651,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       try {
         const direct = t.slice(0, t.lastIndexOf('.')) === part;
         const twins = twinExists || direct ? twinsOf(lookup, full(twin), mode) : [];
-        for (const [member, to] of twins) out.push({ prop: local(to), value: read(reading, result, member, undefined, undefined) });
+        for (const [member, to, , initial] of twins)
+          out.push({ prop: local(to), value: initial ?? read(reading, result, member, undefined, undefined) });
         const prop = cssIdentifier(t.slice(part.length + 1));
         if (direct && isProperty(prop) && !unwritten(lookup, mode)) {
           const isTypography = system.resolveToken(lookup, mode)?.$type === 'typography';
@@ -1606,9 +1665,36 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       } catch (err) {
         // A token that cannot be written here is reported and left out, with a comment, as in a group.
         reportOnce(atRule, result, failure(lookup, defaultMode, err));
-        out.push(leftOut(cssIdentifier(t.slice(t.lastIndexOf('.') + 1)), lookup));
+        out.push(trace(cssIdentifier(t.slice(t.lastIndexOf('.') + 1)), lookup));
       }
       return out;
+    };
+
+    // What a part's text style takes back: a member that it leaves out, the style at rest lacks, and another part of the
+    // component brings, since both parts can apply at once. Where the other part re-points a token beside the style at rest,
+    // that token is given back; where it sets the property, the property has its initial value again.
+    const takenBack = (t: string): [string, string][] => {
+      const isStyle = (x: string) => system.resolveToken(full(x), mode)?.$type === 'typography';
+      if (!isStyle(t)) return [];
+      const { component, rest, restExists } = collection.partsOf(t, mode);
+      const givenBy = (x: string) => declaredMembers(full(x), mode);
+      const known = [...givenBy(t), ...(restExists ? givenBy(rest) : [])];
+      const direct = (x: string) => {
+        const at = x.lastIndexOf('.');
+        return partAt(x.slice(0, at)) !== undefined && isProperty(cssIdentifier(x.slice(at + 1)));
+      };
+      return relTokens
+        .filter((o) => o !== t && o.startsWith(`${component}.`) && isStyle(o) && collection.partsOf(o, mode).rest === rest)
+        .flatMap((o) => {
+          const twins = restExists || direct(o) ? twinsOf(full(o), full(rest), mode) : [];
+          return givenBy(o).flatMap((member): [string, string][] => {
+            const initial = known.includes(member) ? undefined : initialOf(member);
+            if (initial === undefined) return [];
+            const beside = twins.find(([lookup]) => lookup === `${full(o)}.${member}`);
+            if (beside) return [[local(beside[1]), 'initial']];
+            return [o, t].every((x) => direct(x) && !unwritten(full(x), mode)) ? [[cssIdentifier(member), initial]] : [];
+          });
+        });
     };
 
     // A mixin that holds tokens defined in more than one file is valid, and says so once.
@@ -1655,12 +1741,15 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     // What a part writes of its own: its own tokens, not those of a part nested in it.
     const ownOf = (g: string): ChildProps[] => {
       const depth = collection.partsOf(g, mode).parts.length + 1;
-      return relTokens
-        .filter((t) => t.startsWith(`${g}.`))
-        .flatMap((t) => {
-          const { parts, rest, restExists } = collection.partsOf(t, mode);
-          return parts.length === depth ? pointed(t, rest, restExists, g) : [];
-        });
+      const mine = relTokens.filter((t) => t.startsWith(`${g}.`) && collection.partsOf(t, mode).parts.length === depth);
+      const said = mine.flatMap((t) => {
+        const { rest, restExists } = collection.partsOf(t, mode);
+        return pointed(t, rest, restExists, g);
+      });
+      // First, so that whatever the part says itself comes after.
+      const back = new Map(mine.flatMap(takenBack));
+      for (const node of said) if ('prop' in node) back.delete(node.prop!);
+      return [...[...back].map(([prop, value]) => ({ prop, value })), ...said];
     };
 
     const memo = new Map<string, ChildProps[] | undefined>();
@@ -2169,7 +2258,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
   /** Whether a token writes the same resolved CSS in two modes. Anything that fails to compare is a difference. */
   function sameIn(lookup: string, a: string, b: string): boolean {
     try {
-      return spell(lookup, a, system.resolveValue(lookup, a)) === spell(lookup, b, system.resolveValue(lookup, b));
+      return spell(lookup, a, valueAt(lookup, a)) === spell(lookup, b, valueAt(lookup, b));
     } catch {
       return false;
     }
@@ -2181,21 +2270,14 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
    * token's property, then the members the shorthand cannot carry at their own.
    */
   function typographyEntries(path: string, mode: string | undefined): Entry[] {
-    const declaredHere = declaredMembers(path, mode);
-    if (typography === 'font') {
-      return [
-        { prop: 'font', lookup: path },
-        ...declaredHere.map((name) => ({ prop: cssIdentifier(name), lookup: `${path}.${name}`, own: propertyName(`${path}.${name}`) })),
-      ];
-    }
-    return Object.entries(system.resolveToken(path, mode)!.$value as Record<string, unknown>)
-      .filter(([, value]) => value !== undefined)
-      .map(([name]) => ({
+    return [
+      ...(typography === 'font' ? [{ prop: 'font', lookup: path }] : []),
+      ...declaredMembers(path, mode).map((name) => ({
         prop: cssIdentifier(name),
         lookup: `${path}.${name}`,
-        // The member's own custom property, when `@toghen declare` gives it one.
-        own: declaredHere.includes(name) ? propertyName(`${path}.${name}`) : null,
-      }));
+        own: propertyName(`${path}.${name}`),
+      })),
+    ];
   }
 
   /**
@@ -2306,12 +2388,12 @@ type Written = { prop: string; value: string; token?: string; groupsOf?: string;
 
 /**
  * One declaration a mixin writes: the property, the path it reads, and what it reads there. `own` is the
- * custom property the value is read from (`null`: it has none; absent: the path's own).
+ * custom property the value is read from (absent: the path's own).
  */
 interface Entry {
   prop: string;
   lookup: string;
-  own?: string | null;
+  own?: string;
 }
 
 /** What `bind: 'chain'` writes for one token: its head, its links (one per modifier that defines it) and the head's value. */

@@ -610,7 +610,7 @@ describe("bind: 'chain' — text styles and members", () => {
     const out = await run('@toghen contexts ds;', d, { references: 'resolve', bind: 'chain' });
     assert.deepEqual(
       [...out.css.matchAll(/--body-letter-spacing: [^;}]*/g)].map(([w]) => w.trim()),
-      ['--body-letter-spacing: 1px'],
+      ['--body-letter-spacing: normal', '--body-letter-spacing: normal', '--body-letter-spacing: 1px'],
     );
     assert.deepEqual(out.warnings, [said('ds.body', 'letterSpacing')]);
   });

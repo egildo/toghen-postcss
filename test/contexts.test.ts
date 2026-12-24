@@ -344,6 +344,88 @@ describe('a token that points elsewhere in a context, and lands on the same valu
   });
 });
 
+describe('a text style a context gives without a member', () => {
+  const text = (more: object = {}) => ({
+    fontFamily: ['Inter', 'sans-serif'],
+    fontSize: px(16),
+    fontWeight: 400,
+    lineHeight: 1.5,
+    ...more,
+  });
+  const styles = (body: unknown, compact: unknown, plain: unknown = text()): ResolverDocument => ({
+    version: '2025-11-01',
+    name: 'ds',
+    sets: {
+      base: { sources: [{ plain: { $type: 'typography', $value: plain }, body: { $type: 'typography', $value: body } }] },
+    },
+    modifiers: {
+      density: { default: 'cosy', contexts: { cosy: [], compact: [{ body: { $value: compact } }] }, ...DENSITY },
+    },
+    resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/density' }],
+  });
+  const spaced = text({ letterSpacing: px(1) });
+  const ALL = ['block', 'font'].flatMap((typography) =>
+    ['resolve', 'var'].map((references) => ({ typography, references }) as Partial<ToghenPluginOptions>),
+  );
+  /** The value of a property in the block under a selector. */
+  const at = (css: string, selector: string, prop: string) =>
+    css
+      .split(`${selector} { `)[1]
+      .split(' }')[0]
+      .split(/; ?/)
+      .find((w) => w.startsWith(`${prop}: `))
+      ?.slice(prop.length + 2);
+  const COMPACT = "[data-density='compact']";
+
+  it('has its initial value there, given whole or by reference', async () => {
+    for (const options of ALL) {
+      for (const compact of [text(), '{plain}']) {
+        const out = await run('@toghen contexts ds; .c { @toghen declare ds.body, density=compact; }', styles(spaced, compact), options);
+        assert.equal(at(out.css, ':root', '--body-letter-spacing'), '1px');
+        assert.equal(at(out.css, COMPACT, '--body-letter-spacing'), 'normal', out.css);
+        assert.equal(at(out.css, '.c', '--body-letter-spacing'), 'normal', out.css);
+        // no style named `plain` has one in any context
+        assert.doesNotMatch(out.css, /--plain-letter-spacing/);
+        assert.deepEqual(out.warnings, []);
+      }
+    }
+  });
+
+  it('has its initial value in the defaults where a context alone gives it, and the mixin reads it', async () => {
+    for (const options of ALL) {
+      const out = await run('@toghen contexts ds; @toghen mixins;', styles(text(), spaced), options);
+      assert.equal(at(out.css, ':root', '--body-letter-spacing'), 'normal', out.css);
+      assert.equal(at(out.css, COMPACT, '--body-letter-spacing'), '1px');
+      assert.equal(at(out.css, '@mixin --body', 'letter-spacing'), 'var(--body-letter-spacing, normal)', out.css);
+    }
+  });
+
+  it("keeps the reference to a style whose own member the contexts change, under references: 'var'", async () => {
+    // `body` is `plain` in every context, and compact gives `plain` a letter spacing
+    const d = styles('{plain}', '{plain}');
+    (d.modifiers as any).density.contexts.compact = [{ plain: { $value: spaced } }];
+    const out = await run('@toghen contexts ds;', d, { references: 'var' });
+    assert.equal(at(out.css, ':root', '--plain-letter-spacing'), 'normal');
+    assert.equal(at(out.css, ':root', '--body-letter-spacing'), 'var(--plain-letter-spacing)');
+    assert.equal(at(out.css, COMPACT, '--body-letter-spacing'), 'var(--plain-letter-spacing)');
+  });
+
+  it('is read as its initial value, and a member that no context gives stays an error', async () => {
+    const read = 'a { letter-spacing: t(ds.body.letterSpacing); } b { letter-spacing: t(ds.body.letterSpacing, density=compact); }';
+    const out = await run(read, styles(spaced, text()));
+    assert.equal(out.css, 'a { letter-spacing: var(--body-letter-spacing, 1px); } b { letter-spacing: normal; }');
+    await assert.rejects(run('a { letter-spacing: t(ds.plain.letterSpacing); }', styles(spaced, text())), /Cannot resolve token/);
+    await assert.rejects(run('a { x: t(ds.body.letterSpacng); }', styles(spaced, text())), /Cannot resolve token/);
+    await assert.rejects(run('a { x: t(ds.body.letterSpacing.unit, density=compact); }', styles(spaced, text())), /Cannot resolve token/);
+  });
+
+  it('keeps the value of the default, and says nothing, where CSS gives a member no one initial value', async () => {
+    const out = await run('@toghen contexts ds;', styles(text({ textAlign: 'end' }), text()));
+    assert.equal(at(out.css, ':root', '--body-text-align'), 'end');
+    assert.doesNotMatch(out.css.split(COMPACT)[1] ?? '', /text-align/);
+  });
+});
+
 describe("a context named 'default'", () => {
   it('is read by its name where another context is the default', async () => {
     const d = doc(DENSITY);
