@@ -1088,3 +1088,15 @@ Both are always warnings, also under `onUnresolved: 'throw'`. Each names a token
 - Under `'var'`, a member of a token that is one reference to a composite, where the fault is in that composite: the composite is named.
 - A token that a later `light-dark()` modifier writes again with the text it has by default, over an earlier block. One document of about 1100 that had such a modifier.
 - With `bind: 'chain'` on, a member of a token that is one reference to a composite two modifiers change. Its line can be wrong and nothing is said. It is older than this change.
+
+## Found in review: the two silences (24 December 2026)
+
+Found on documents made at random with every type the plugin writes, each text compared in Chromium 153, and fixed:
+
+- **A `calc()` under `'resolve'`.** The core leaves the `calc()` of a number or a duration as text. That text was asked about as if it followed its references, so a stale one was not reported, ruling 37's error included.
+- **A `calc()` of a number that computes to the right value** was reported as wrong, `calc(0.5 * 2)` against `1`. The two are now compared as numbers.
+- **A colour in a string**, `{width} solid {color}`, was reported although nothing was wrong: the core writes the colour as `color(srgb …)` inside a string.
+- **Two blocks with one text.** Under `'var'` such a text was taken as right for the two together. It is not where a default context has a value of its own that hides the other modifier's. It is now reported as under `'resolve'`.
+- **Time.** Each question about a `calc()` built the whole system again: 3.3 seconds for 400 such tokens and three modifiers. It is built once for each pair of contexts now, and takes 1.4.
+
+**Left:** a string or a duration whose text has a `calc()` or a `color-mix()` that computes to the right value is still reported, since the core computes neither. And with `bind: 'chain'` under `'resolve'`, a `fontFamily` list that refers to a list of several names writes those as one quoted name. That is older than this change.

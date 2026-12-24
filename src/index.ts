@@ -11,6 +11,7 @@ import {
   cssPropertyName,
   cssIdentifier,
   normalizeColorToSRGB01,
+  normalizeLineHeight,
   fontFamilyNames,
   referencesIn,
   literalText,
@@ -1639,6 +1640,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         return undefined;
       }
     };
+    // The system of an input, built once for all that is asked of it.
+    const togethers = new Map<string, DesignSystem>();
     /** Whether a text written for `who` in `mode` is its value where an input applies: each `var()` is read there. */
     const stands = (text: string, who: string, mode: string, under: Record<string, string>) => {
       const wanted = at(who, under);
@@ -1646,15 +1649,28 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         const lookup = lookupOf(prop);
         return (lookup && at(lookup, under)) ?? whole;
       });
-      if (read === wanted || !/\b(?:calc|min|max|clamp|round|color-mix)\(/.test(read)) return read === wanted;
+      // A value the core cannot give is nothing to compare with.
+      if (read === wanted || wanted === undefined) return true;
+      // The core leaves the calc() of a number as text; as a line height, which may be a number, it computes it.
+      if (typeAt(who, undefined) === 'number') {
+        try {
+          return normalizeLineHeight(read).value === normalizeLineHeight(wanted).value;
+        } catch {
+          return false;
+        }
+      }
+      // Under 'resolve' the text is a value already, and follows nothing.
+      if (references !== 'var' || !/\b(?:var|calc|min|max|clamp|round|color-mix)\(/.test(text)) return false;
       // The browser computes this one, and so does the core: the value as authored is asked of it, as a token of the two together.
       try {
         const { owner, rest } = ownerOf(who);
         const { $type, $value } = collection.getToken(referencePath(owner), mode)!;
-        const both = resolver.resolveContextsToDesignSystem([under], undefined, collection.name);
-        const probe = `${referencePath(owner)} as it stands`;
+        const name = resolver.getModeName(under);
+        const both = togethers.get(name) ?? resolver.resolveContextsToDesignSystem([under], undefined, collection.name);
+        togethers.set(name, both);
+        const probe = `${referencePath(owner)} as it stands in ${mode}`;
         both.getCollection(collection.name)!.setToken(probe, new DesignToken($value, $type!));
-        const value = both.resolveToken(`${collection.name}.${probe}`, resolver.getModeName(under))!.$value;
+        const value = both.resolveToken(`${collection.name}.${probe}`, name)!.$value;
         return spellAs(typeAt(who, undefined), getAt(value, rest.join('.'))) === wanted;
       } catch {
         return false;
@@ -1692,11 +1708,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       /** Whether the text that stands in one modifier's context is right where a context of another applies too. */
       const right = (text: string, m: ModeModifier, context: string, other: ModeModifier, second: string) => {
         if (references === 'var') {
-          // What the later of the two gives itself; and the text both have, whichever of them gives it.
+          // What the later of the two gives itself.
           const step = links.find((link) => link.modifier === m.name)?.steps[context];
           if (modifiers.indexOf(m) > modifiers.indexOf(other) && step && 'value' in step && !step.base) return true;
-          const same = ([name, c]: string[]) => textOf(who, collection.modeNamed(`${name}=${c}`)) === text;
-          if (Object.entries(input(other, second)).every(same)) return true;
         }
         return stands(text, who, collection.modeNamed(`${m.name}=${context}`), { ...input(m, context), ...input(other, second) });
       };

@@ -728,6 +728,10 @@ describe("a line that wins over an earlier block, under references: 'var'", () =
     const larger = { $type: 'dimension', $value: 'max({b}, 1px)' };
     const max = document({ a: gap(4), b: gap(8), t: larger }, { t: calc('b', 1) }, { t: gap(1) });
     assert.deepEqual((await run('@toghen contexts ds;', max, { references: 'var' })).warnings, []);
+    // a number's calc() is left to the browser, and is a value all the same
+    const n = ($value: unknown) => ({ $type: 'number', $value });
+    const numbers = document({ a: n(4), b: n(8), t: n('calc({a} * 2)') }, { t: n('calc({b} * 1)') }, { t: n(1) });
+    assert.deepEqual((await run('@toghen contexts ds;', numbers, { references: 'var' })).warnings, []);
     (d.sets as any).base.sources[0].b = gap(9);
     assert.deepEqual((await run('@toghen contexts ds;', d, { references: 'var' })).warnings, [said('--t changes', CHAINED)]);
   });
@@ -803,6 +807,49 @@ describe('a token that no modifier changes alone, and two together do', () => {
     assert.deepEqual((await run('@toghen contexts ds;', lit, { references: 'var' })).warnings, [
       said('--t', "Spell the modifiers with a selector or an at-rule and use bind: 'chain'"),
     ]);
+  });
+
+  it("is warned of under 'resolve' where the text left standing is a calc(), which follows nothing there", async () => {
+    const advice = "Use references: 'var' with bind: 'chain'";
+    for (const [$type, of] of [
+      ['number', (v: number) => v],
+      ['duration', (value: number) => ({ value, unit: 'ms' })],
+    ] as const) {
+      const token = ($value: unknown) => ({ $type, $value });
+      const d = document({ o: token(of(4)), r: token(of(4)), t: token('calc({o} * 2)') }, { o: { $value: '{r}' } });
+      (d.modifiers as any).theme.contexts.dark = [{ r: token(of(8)) }];
+      const out = await run('@toghen contexts ds;', d, { references: 'resolve' });
+      assert.match(out.css, /--t: calc\(4(ms)? \* 2\)/);
+      assert.deepEqual(out.warnings, [said('--o', advice), said('--t', advice)]);
+      assert.deepEqual((await run('@toghen contexts ds;', d, { references: 'var' })).warnings, [said('--o', "Use bind: 'chain'")]);
+    }
+  });
+
+  it('says nothing of a colour in a string, which the core spells in its own way there', async () => {
+    const plain = (v: number) => ({ $type: 'color', $value: { colorSpace: 'srgb', components: [v, v, v] } });
+    const width = (v: number) => ({ $type: 'dimension', $value: px(v) });
+    const line = { $type: 'string', $value: '{w} solid {c}' };
+    // each modifier gives `line` a part of the same value: no block writes it, and it is right
+    const d = document({ w: width(1), c: plain(0), line }, { w: width(1), line });
+    (d.modifiers as any).theme.contexts.dark = [{ c: plain(0) }];
+    assert.deepEqual((await run('@toghen contexts ds;', d, { references: 'var' })).warnings, []);
+  });
+
+  it('is reported too where the block of one writes it with the text by default', async () => {
+    // light gives `t` its value by default again, so compact shows only beside dark, whose block writes `t` for `dim`
+    const d = document({ t: color(0.2) }, { t: color(0) });
+    (d.modifiers as any).theme.contexts = { light: [{ t: color(0.2) }], dark: [{ rule: color(1) }], dim: [{ t: color(0.5) }] };
+    for (const references of ['resolve', 'var'] as const) {
+      const system = new Resolver(d).resolveContextsToDesignSystem();
+      const result = await postcss([toghenPlugin({ system, references, onUnresolved: 'warn' })]).process('@toghen contexts ds;', {
+        from: undefined,
+      });
+      assert.equal(
+        result.warnings().filter((w) => /--t changes under 'theme', and 'density' gives it back/.test(w.text)).length,
+        1,
+        references,
+      );
+    }
   });
 
   it('says nothing where the value by default is right in every combination', async () => {
