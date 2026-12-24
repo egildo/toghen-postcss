@@ -171,7 +171,7 @@ Default: `false`.
 
 ### `bind`
 
-With `'chain'`, `@toghen contexts` writes a token that more than one modifier changes as a chain. Each modifier that changes it gets a link property, and the token's own property composes the links, so that modifiers set on different elements combine as the resolver combines them. The collection must be built from a resolver document. A token that changes under one modifier only needs no chain, and is written as before. A token the plugin cannot chain is written as resolved values, with a warning that says why. A text style, and the property of a member (`--card-border-color`), is never chained. With `references: 'var'`, a member that is one reference in every context is written in the blocks of every modifier that changes its value, and combines as the token does; one that two modifiers change in any other way gets a warning. With `references: 'resolve'`, a member that two modifiers change gets a warning too, also where one of them only gives it back as it is by default. Without the option, and with `references: 'resolve'`, a token that two modifiers change is written as resolved values, and the plugin warns. Default: unset.
+With `'chain'`, `@toghen contexts` writes a token that more than one modifier changes as a chain. Each modifier that changes it gets a link property, and the token's own property composes the links, so that modifiers set on different elements combine as the resolver combines them. The collection must be built from a resolver document. A token that changes under one modifier only needs no chain, and is written as before. A token the plugin cannot chain is written as resolved values, with a warning that says why. A text style, and the property of a member (`--card-border-color`), is never chained. With `references: 'var'`, a member that is one reference in every context is written in the blocks of every modifier that changes its value, and combines as the token does; one that two modifiers change in any other way gets a warning. With `references: 'resolve'`, a member that two modifiers change gets a warning too, also where one of them only gives it back as it is by default. Without the option, a token that one modifier changes and another gives back as it is by default is [reported](#messages-for-contexts), and with `references: 'resolve'` so is any other that two modifiers change: it is written as resolved values. Default: unset.
 
 ---
 
@@ -200,9 +200,11 @@ A path has a property when it is a whole token other than a typography token und
 
 A declaration that would read its own property gets the literal, so `--a: t(a)` cannot point at itself.
 
-A part re-points a composite whole. With a border in `button` and another in its `hover` part, `t(button.border)` follows the part, and `t(button.border.width)` keeps the width at rest.
+A part re-points a composite whole. With a border in `button` and another in its `hover` part, `t(button.border)` follows the part, and `t(button.border.width)` keeps the width at rest, with a [warning](#messages-for-reads). `t(button.border.width as value)` says that the width at rest is wanted, and is not warned of. The same holds for a member that the `font` shorthand carries, under `typography: 'font'`.
 
-A read in `@property` or `@font-face` writes the same `var()` as in a rule. CSS allows no `var()` there, so write `t(path as value)`.
+A read in `@property`, `@font-face`, `@counter-style` or `@font-palette-values` writes the literal: CSS allows no `var()` there. It follows no context.
+
+A member that a text style leaves out in the mode read, and has in another context, is its CSS initial value: `normal` for a letter spacing. See [A text style is one whole value](#a-text-style-is-one-whole-value).
 
 The fallback of `var(--name, fallback)` is the token's value as [`references`](#references) writes it: the literal under `'resolve'`, and under `'var'` the `var()` of the reference's first hop, `var(--hue-soft-bg, var(--palette-orange-100))`. A token whose value is no reference gets its literal either way.
 
@@ -233,15 +235,15 @@ A failed read goes through `onUnresolved`. See [Messages for reads](#messages-fo
 Placed at the top of the stylesheet, or inside a named `@layer`. Inside a rule it is refused. With no path it writes the whole collection, when the system has one. It writes:
 
 1. The defaults: every token under the path, under `rootSelector`. Each modifier is at its default.
-2. For each modifier, in resolution order, one block per context that has a selector or an at-rule. The block holds the tokens that modifier changes, with that context's value. The default context gets a block too, unless it shares its spelling with another context. A context block with nothing to change is left out.
+2. For each modifier, in resolution order, one block per context that has a selector or an at-rule. The block holds the tokens that modifier changes, with that context's value. Under `references: 'var'` it also holds a token whose reference changes while its value does not, where something it refers to, before or after, has another value in that context: the text left standing would follow that. The default context gets a block too, unless it shares its spelling with another context. A context block with nothing to change is left out.
 
 A modifier's spelling comes from its `$extensions["com.toghen"].css` member: a `selector` with `{context}` in it, or an `atRule`, or one of those per context. See [lib's `getContextSelector`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#getcontextselectormodifier-context-contextselector--undefined).
 
 Inside a named layer, the plugin writes an order statement first, naming the layers `defaults`, then each modifier's name, in resolution order. Each block then sits in a sublayer named for its modifier, and the defaults in the `defaults` sublayer. A modifier's name that is no identifier is escaped, as in a mixin's name, and a leading digit too: `a.b` is written `a\.b`, and `2x` is written `\32 x`. CSS keeps the first order statement of a layer, so a second `@toghen contexts` in the same layer must give the same order. An anonymous layer is written flat, like the top level.
 
-A modifier written with `light-dark()` (a `lightDark` member in its CSS spelling; see [lib's `getLightDark`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#getlightdarkmodifier-lightdark--undefined) for the shape) gets no block, no sublayer and no error for a missing spelling. Each token it varies is written in the defaults as `light-dark(<value in the light context>, <value in the dark context>)`; a token that is the same text in both stays plain. A token with a value in one context only has no pair: in the default context it is written plain, as a block would leave it, and in the other it is reported. Only colours can be paired. The plugin writes no `color-scheme`: the app sets it, and without one the light side shows. Under `descriptions: 'comment'` the modifier's description is written before the first pair. The modifier keeps its place in the layer order statement. A token it varies must not be varied by another modifier's block, and `bind: 'chain'` is refused with it; see [Messages for contexts](#messages-for-contexts). Where two modifiers written with `light-dark()` vary one token, the pair of the later one is written, and nothing is reported.
+A modifier written with `light-dark()` (a `lightDark` member in its CSS spelling; see [lib's `getLightDark`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#getlightdarkmodifier-lightdark--undefined) for the shape) gets no block, no sublayer and no error for a missing spelling. Each token it varies is written in the defaults as `light-dark(<value in the light context>, <value in the dark context>)`; a token that is the same text in both stays plain. A token with a value in one context only has no pair: in the default context it is written plain, as a block would leave it, and in the other it is reported. Only colours can be paired. The plugin writes no `color-scheme`: the app sets it, and without one the light side shows. Under `descriptions: 'comment'` the modifier's description is written before the first pair. The modifier keeps its place in the layer order statement. A token it varies must not be varied by another modifier's block, and `bind: 'chain'` is refused with it; see [Messages for contexts](#messages-for-contexts). Two or more modifiers written with `light-dark()` move together, since one `color-scheme` sets them all: a pair is then the value with every one of them light and the value with every one dark. Where the two are the same text, the token is written plain.
 
-Where two modifiers change one property and `references` is `'resolve'`, the plugin warns that the later block's value wins whole. With `'var'`, the browser combines the two.
+Where two modifiers change one property and `references` is `'resolve'`, the plugin warns that the later block's value wins whole. With `'var'`, the browser combines the two. Where one modifier changes a property and a second gives it back as it is by default, the blocks of the second leave it out, as they do every token they do not change, and the value of the first stays where both apply. That is reported under either setting.
 
 Forms are refused. See [Messages for forms](#messages-for-forms).
 
@@ -257,7 +259,7 @@ Placed at the top of the stylesheet, outside any rule and any layer. It takes a 
 | Mixin | Written for | Body |
 |---|---|---|
 | `--<path>` | A group whose direct tokens all have a CSS property name, or a group with no direct tokens and at least one part | First `--_<name>: initial` for every re-pointed token whose component it is (see below). Then one declaration per direct token, reading that token's property; a re-pointed token reads `var(--_<name>, var(--<name>, fallback))`. A typography token contributes its longhands (`'block'`) or its shorthand (`'font'`). Then `@contents`. Then the part mixins, in vocabulary order. |
-| `--<path>` | A part (a subgroup whose key is a vocabulary value) | For each token of the part: where the twin at rest is a token, the twin's local property `--_<name>` is set to the part's property. Where there is no twin, a token directly in the part sets its own property. A typography token is taken member by member, so a letter spacing that the style at rest lacks is set in the part, or re-points the rest's own `letterSpacing` token where the group has one beside the style. Then the parts nested in it. No `@contents`. |
+| `--<path>` | A part (a subgroup whose key is a vocabulary value) | For each token of the part: where the twin at rest is a token, the twin's local property `--_<name>` is set to the part's property. Where there is no twin, a token directly in the part sets its own property. A typography token is taken member by member, so a letter spacing that the style at rest lacks is set in the part, or re-points the rest's own `letterSpacing` token where the group has one beside the style. A member that the part's style leaves out has its initial value again (see below). Then the parts nested in it. No `@contents`. |
 | `--<path>` | A typography token | Its longhands (`'block'`) or its `font` shorthand (`'font'`). |
 | `--when-<modifier>-<context>` | Each context that has a selector or an at-rule; not for a modifier written with `light-dark()`, which gets a comment instead | Wraps `@contents` in the context's spelling. |
 
@@ -267,6 +269,9 @@ A group's mixin is written in document order, the group before its children. The
 - **Local property.** `--_` followed by the token's property name without its `--`, as `--_button-background-color`. Only a re-pointed token has one.
 - **A re-pointed token's component.** The group directly above the first part in the path of a part token that re-points it (`button.pressed.pin.color` belongs to `button`); when parts of several components re-point one token, the outermost. The reset there makes a nested instance start from its rest, and a child element still receives its component's part by inheritance. A component group with no mixin writes no reset.
 - **`@contents`.** A block given to `@apply --<group> { … }` lands after the group's declarations and before its parts; with no block, nothing. See the [CSS Mixins draft](https://drafts.csswg.org/css-mixins-1/).
+- **A token that cannot be written**, such as a gradient, leaves a comment in its place: `/* background-image is left out: "ds.card.backgroundImage" cannot be written in CSS. */`. It is there under `'warn'` and `'ignore'`.
+- **`$root`.** A group's `$root` token has the name of the group, `--accent`, and is no property of a component. It is left out of the group's mixin and does not count among its keys. A part's `$root` re-points it for a `t(accent.$root)`.
+- **A group that extends another** has the inherited tokens and parts in its mixin, as if they were written in it.
 - **Two paths, one name.** Two paths that give one mixin name, or a group whose name is a `--when-` mixin's, stop the build whatever `onUnresolved` says, and neither is written.
 - **An error inside one group.** A lib error while writing one top-level group goes through `onUnresolved` naming that group, its mixins are left out, and the other groups are written.
 - **Order in a pipeline.** The plugin writes this directive, and `@toghen spellings`, in its `Once` hook, so a mixins polyfill listed after it finds the definitions. One that a plugin listed later adds is [reported](#messages-shared-by-the-directives), and stays in the output.
@@ -284,6 +289,18 @@ The when-mixin for the example's `theme` context `dark` is:
 The `&:where(S, S *)` form matches the element and its descendants and adds no specificity. It was not checked in a browser.
 
 Forms are refused. See [Messages for forms](#messages-for-forms).
+
+#### A text style is one whole value
+
+A context or a part that gives a text style gives all of it. A member that the style leaves out, and that the same style has in another context or at rest, is written with its CSS initial value: `normal` for `letterSpacing` and `fontStyle`, `none` for `textTransform` and `textDecoration`, and what `mdn-data` says for any other. To keep the value at rest, state it in the style.
+
+| Where the member is | What is written |
+|---|---|
+| In one context, and not in another | `--type-body-letter-spacing: normal` in the other's block, or in the defaults, by `contexts` and `declare` alike. The mixin reads the property |
+| At rest, and not in a part | The part sets the local property: `--_button-font-letter-spacing: normal` |
+| In one part, and neither at rest nor in a second part | The second part, where both can apply, sets `letter-spacing: normal`. Where the group has a `letterSpacing` token beside the style, it sets `--_button-letter-spacing: initial`, which gives that token back |
+
+Under `typography: 'font'` this is for the members that the shorthand cannot carry: `font` resets the others itself. A member with no single initial value in `mdn-data` is not reset, and stays what it is at rest or by default: `textAlign`, `quotes`, `fontSynthesis`, `textSizeAdjust`, `textEmphasis`, and any name the data does not know.
 
 #### Part spellings
 
@@ -331,7 +348,7 @@ Placed inside a rule. It writes one custom property per token under the path: a 
 
 - The mode is all that follows the first comma, up to `from`. Its pairs are separated by a space, `theme=dark density=compact`: a second comma, or a second `from`, is refused with lib's message.
 - With no mode, or the default mode, and no `from`, it writes every token.
-- With another mode, it writes only the tokens whose resolved CSS differs from the base's. The base is the `from` mode, else `defaultMode`, else the collection's default.
+- With another mode, it writes only the tokens whose resolved CSS differs from the base's, and under `references: 'var'` those that point elsewhere and land on the same value, where what they pointed to changes. The base is the `from` mode, else `defaultMode`, else the collection's default.
 - A typography token follows `typography`. A composite follows `composites`.
 
 ```css
@@ -434,7 +451,7 @@ Plugin messages start with `[@toghen/postcss]`. Lib's text and the class text fo
 
 A failure is reported once, at the declaration or directive that holds it. A directive reports a token once for each mode it cannot write it in; what the directive wrote is not read again.
 
-A token that a mixin cannot read, such as a gradient in a group, is reported once with its message for reads, and left out of the mixin. The rest of the mixin is written.
+A token that a mixin cannot read, such as a gradient in a group, is reported once with its message for reads, and left out of the mixin, with a comment in its place. The rest of the mixin is written.
 
 ### Messages for reads
 
@@ -445,6 +462,7 @@ A token that a mixin cannot read, such as a gradient in a group, is reported onc
 | `Cannot read "<path>": as takes a form: the only form is value.` | `as` is followed by nothing. | Write `as value`, or remove `as`. |
 | `Cannot read "<path>": "as <form>" is retired or unknown: the only form is value.` | `as` is followed by a form other than `value`. | Write `as value`, or remove `as`. |
 | `Cannot read "<call>" in "@<name> <params>": t() and toghen() are read in declaration values, not in an at-rule's parameters. Write the value itself; the at-rule is left as written.` | A `t()` or `toghen()` in the parameters of an at-rule, such as `@media (min-width: t(bp.md))`. Nothing reads it there, and a media query cannot read a custom property either. | Write the value in the at-rule. |
+| Warning, always a warning: `"<path>" does not follow a part: a part of "<component>" gives "<token>" whole, and this read keeps the member at rest. Read "<token>" whole, or give the member a token of its own, in the group and in the part.` | A read of one member of a token that a part gives whole: `t(button.border.width)`, with a border in `button.hover`. | Read the token whole, or give the member a token of its own. Where the value at rest is wanted, write `as value`. |
 
 The full text of the class message, which the plugin repeats after the colon for a value with no CSS spelling:
 
@@ -474,6 +492,7 @@ No CSS serialisation for a value of shape <keys>. Composite types the core resol
 | `Cannot chain modifier '<modifier>': it is written with light-dark(), which has no blocks to chain. Leave out bind: 'chain', or spell the modifier with a selector or an at-rule.` | `bind: 'chain'` and a modifier written with `light-dark()`. | Leave out `bind: 'chain'`, or spell the modifier with a selector or an at-rule. |
 | `Cannot write the contexts of "<path>": <lib message>` | Lib raised an error while writing the directive. | Read the lib message. |
 | Warning, always a warning: `<prop> changes under '<modifier>' and '<modifier>'. Written as resolved values, the later block wins where both apply, which is right only if its value does not depend on both. Use references: 'var', or declare the combination yourself.` | A property changes under two modifiers and `references` is `'resolve'`. | Use `references: 'var'`, or declare the combination yourself. |
+| `<prop> changes under '<modifier>', and '<second>' gives it back as by default, so the block of '<second>' leaves it out: where both apply, the value of '<modifier>' stays. <advice>, or declare the combination yourself.` Several members of one token are named in one message. | Without `bind`, a token is changed by one modifier, and a context of a second gives it the value it has by default. Under `references: 'var'` this is said of the token itself, not of one that refers to it. | What the message advises. `Use bind: 'chain'` for a token; with `references: 'var'` where it refers to a token that a modifier changes. A text style and a member are not chained: give the member a token of its own. A modifier written with `light-dark()` is not chained either: spell it with a selector or an at-rule first. |
 
 ### Messages for chains
 
