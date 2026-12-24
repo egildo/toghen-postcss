@@ -199,3 +199,85 @@ describe('a modifier written with light-dark()', () => {
     assert.match(out, /:root \{ \/\* Which scheme\. \*\/ --color-bg: light-dark/);
   });
 });
+
+describe('two modifiers written with light-dark()', () => {
+  // `theme` is as above; `contrast` is a pair of its own. One color-scheme moves both.
+  const two = (
+    base: Record<string, unknown>,
+    night: Record<string, unknown>,
+    contrast: { default: string; contexts: Record<string, unknown>; pair: { light: string; dark: string } },
+    theme = PAIR,
+  ): ResolverDocument => ({
+    version: '2025-11-01',
+    name: 'ds',
+    sets: { base: { sources: [{ $type: 'color', ...base }] } },
+    modifiers: {
+      theme: { default: 'day', contexts: { day: [], night: [night] }, ...ext(theme) },
+      contrast: { default: contrast.default, contexts: contrast.contexts as any, ...ext({ lightDark: contrast.pair }) },
+    },
+    resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }, { $ref: '#/modifiers/contrast' }],
+  });
+  const raise = { default: 'plain', pair: { light: 'plain', dark: 'raised' } };
+  const each = async (document: ResolverDocument, resolve: string, kept: string, options: Partial<ToghenPluginOptions> = {}) => {
+    assert.equal(await run('@toghen contexts;', document, options), `:root { ${resolve} }`);
+    assert.equal(await run('@toghen contexts;', document, { ...options, references: 'var' }), `:root { ${kept} }`);
+  };
+
+  it('are read both light and both dark: a reference the later one gives follows the earlier', async () => {
+    // alone, contrast points `line` at an ink that is light by day; at night that ink is another
+    await each(
+      two(
+        { ink: { $value: srgb(0) }, line: { $value: srgb(0.5) } },
+        { ink: { $value: srgb(1) } },
+        {
+          ...raise,
+          contexts: { plain: [], raised: [{ line: { $value: '{ink}' } }] },
+        },
+      ),
+      '--ink: light-dark(#000000, #ffffff); --line: light-dark(#808080, #ffffff)',
+      '--ink: light-dark(#000000, #ffffff); --line: light-dark(#808080, var(--ink))',
+    );
+  });
+
+  it('write a plain value where the later one gives the light value back', async () => {
+    const back = two(
+      { ink: { $value: srgb(0) } },
+      { ink: { $value: srgb(1) } },
+      {
+        ...raise,
+        contexts: { plain: [], raised: [{ ink: { $value: srgb(0) } }] },
+      },
+    );
+    await each(back, '--ink: #000000', '--ink: #000000');
+    // no pair, so it is registered as any plain colour is
+    assert.match(await run('@toghen contexts;', back, { registerProperties: true }), /@property --ink \{/);
+  });
+
+  it('may run opposite ways, light being the default of one and dark that of the other', async () => {
+    const document = two(
+      { ink: { $value: srgb(0) }, line: { $value: srgb(0.2) } },
+      { ink: { $value: srgb(1) } },
+      {
+        default: 'raised',
+        pair: raise.pair,
+        contexts: { plain: [{ line: { $value: srgb(0.8) }, ink: { $value: srgb(0.4) } }], raised: [] },
+      },
+    );
+    const pairs = '--ink: light-dark(#666666, #ffffff); --line: light-dark(#cccccc, #333333)';
+    await each(document, pairs, pairs);
+  });
+
+  it('leave out one that is refused, and pair the other alone', async () => {
+    const document = two(
+      { ink: { $value: srgb(0) }, gap: { $type: 'dimension', $value: px(8) } },
+      { ink: { $value: srgb(1) } },
+      { ...raise, contexts: { plain: [], raised: [{ gap: { $value: px(4) }, ink: { $value: srgb(0.4) } }] } },
+    );
+    await assert.rejects(
+      run('@toghen contexts;', document),
+      /Cannot write modifier 'contrast' with light-dark\(\): 'ds\.gap' is a dimension/,
+    );
+    const out = await run('@toghen contexts;', document, { onUnresolved: 'ignore' });
+    assert.equal(out, ':root { --ink: light-dark(#000000, #ffffff); --gap: 8px }');
+  });
+});

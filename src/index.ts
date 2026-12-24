@@ -491,8 +491,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       '@toghen/postcss needs its options: it has no design system to read. Pass { system } at least, e.g. toghenPlugin({ system }); listed bare in a PostCSS config it cannot run.',
     );
   }
+  // Replaced for the time it takes to write two light-dark() modifiers together: see `contexts`.
+  let { system } = options;
   const {
-    system,
     defaultMode,
     onUnresolved = 'warn',
     references = 'resolve',
@@ -1346,6 +1347,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     // A modifier written with light-dark() has no blocks: each token it varies is one pair in the defaults.
     const paired = new Map<string, string>();
     const introductions: ChildProps[] = [];
+    const unpairedRoot = inRoot;
+    const accepted: { name: string; pair: { light: string; dark: string } }[] = [];
     for (const modifier of modifiers) {
       const pair = getLightDark(modifier);
       if (!pair) continue;
@@ -1384,6 +1387,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           `[@toghen/postcss] Cannot write '${lookup}' with light-dark() for modifier '${modifier.name}': it has a value in context '${context}' only, and light-dark() takes one for each side. Give it a value in '${context === pair.light ? pair.dark : pair.light}' too, or write the modifier with a selector or an at-rule.`,
         );
       }
+      accepted.push({ name: modifier.name, pair });
       for (const w of light) paired.set(w.prop, modifier.name);
       inRoot = inRoot.map((w) => {
         const l = light.find((x) => x.prop === w.prop);
@@ -1391,6 +1395,36 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         return l && d ? { ...w, value: `light-dark(${l.value}, ${d.value})` } : w;
       });
       if (descriptions === 'comment' && modifier.description && light.length > 0) introductions.push(comment(modifier.description));
+    }
+    // One color-scheme moves them all, so with several a pair is every one of them light and every one dark. This build has
+    // no mode for that, so the resolver makes one with the two.
+    // ponytail: a token added by hand to the collection is not in it, and keeps its value in the defaults.
+    if (accepted.length > 1) {
+      const resolver = collection.resolver!;
+      const sides = (['light', 'dark'] as const).map((side) => Object.fromEntries(accepted.map(({ name, pair }) => [name, pair[side]])));
+      const [lightMode, darkMode] = sides.map((side) => resolver.getModeName(side));
+      const whole = system;
+      system = resolver.resolveContextsToDesignSystem(sides, undefined, collection.name);
+      try {
+        const only = (lookup: string) =>
+          paired.has(propertyName(lookup)) ||
+          (system.resolveToken(lookup, lightMode)?.$type === 'color' && varies(lookup, lightMode, darkMode));
+        const [lit, dim] = [lightMode, darkMode].map((mode) =>
+          declarations(atRule, result, path, mode, undefined, only, undefined, undefined, members),
+        );
+        inRoot = unpairedRoot.map((w) => {
+          const [l, d] = [lit, dim].map((side) => side.find((x) => x.prop === w.prop));
+          if (!l || !d) return w;
+          if (l.value === d.value) {
+            paired.delete(w.prop);
+            return { ...w, value: l.value };
+          }
+          if (!paired.has(w.prop)) paired.set(w.prop, accepted[accepted.length - 1].name);
+          return { ...w, value: `light-dark(${l.value}, ${d.value})` };
+        });
+      } finally {
+        system = whole;
+      }
     }
     const everything: Written[] = [...inRoot];
     // A pair is not registered: a registered <color> computes light-dark() where it is declared, so a subtree's color-scheme would not switch it.
