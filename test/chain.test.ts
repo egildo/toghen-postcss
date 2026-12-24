@@ -747,7 +747,9 @@ describe("bind: 'chain' — with the rest of the plugin", () => {
       out.raw,
       "@layer tokens { @layer defaults, scheme, contrast; @layer defaults { :root { --tone-base: #111111; --tone-alert: var(--tone-base); --tone-copy: var(--tone-alert) } } @layer scheme { [data-scheme='light'] { --tone-alert: var(--tone-base); --tone-copy: var(--tone-alert) } [data-scheme='dark'] { --tone-alert: #aa0000; --tone-copy: var(--tone-alert) } } @layer contrast { [data-contrast='normal'] { --tone-base: #111111; --tone-alert: var(--tone-base); --tone-copy: var(--tone-alert) } [data-contrast='high'] { --tone-base: #222222; --tone-alert: var(--tone-base); --tone-copy: var(--tone-alert) } } }",
     );
-    assert.deepEqual(out.warnings, []);
+    assert.deepEqual(out.warnings, [
+      "[@toghen/postcss] --tone-alert changes under 'scheme' and 'contrast', and the later block wins where both apply, with a value that is not the one of the two together. Use bind: 'chain', or declare the combination yourself.",
+    ]);
     const resolved = await run('@toghen contexts ds;', twoAxes(true));
     assert.match(resolved.warnings[0], /--tone-alert changes under 'scheme' and 'contrast'/);
   });

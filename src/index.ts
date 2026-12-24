@@ -1,6 +1,7 @@
 import type { AtRule, ChildNode, ChildProps, Declaration, Node, Plugin, Result } from 'postcss';
 import {
   type DesignSystem,
+  DesignToken,
   PathNotFoundError,
   CollectionNotFoundError,
   InvalidTokenError,
@@ -1575,9 +1576,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     }
     if (!plan && collection.resolver) {
       const writing = modifiers.filter((m) => !refused.has(m.name));
-      const { back, over } = givenBack(collection, writing, everything, texts);
+      const { back, over, alone } = givenBack(collection, writing, everything, texts);
       for (const message of back) report(atRule, result, message);
-      for (const message of over) atRule.warn(result, message);
+      for (const message of [...over, ...alone]) atRule.warn(result, message);
     }
     collisions(atRule, result, everything);
     if (layered) orders.set(root, layerOrders.set(layer, order));
@@ -1589,16 +1590,17 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
    * such a token out, as they do any it does not vary, so where both apply the text of the first stays. The resolver says
    * what the two give together, for each property written and each pair of modifiers, and it is compared with what that
    * text is there: under 'var' it follows what it refers to. `modifiers` are in the order they win in.
-   * And, under 'var', `over`: the sentences for a line that a later block holds only because a text style is one whole value,
-   * or because the token points elsewhere, and that wins over an earlier block with a value the two together do not have.
-   * ponytail: any other token that two blocks write as values has the same fault, and is not reported: decisions.md, 24 December 2026.
+   * And `over`, under 'var': the sentences for a line of a later block that wins over an earlier one with a value the two
+   * together do not have. And `alone`: those for what neither modifier changes alone and the two change together, which no
+   * block of theirs writes.
+   * ponytail: pairs of modifiers only; what takes three to show is not reported.
    */
   function givenBack(
     collection: Collection,
     modifiers: ModeModifier[],
     everything: Written[],
     texts: Texts,
-  ): { back: string[]; over: string[] } {
+  ): { back: string[]; over: string[]; alone: string[] } {
     const resolver = collection.resolver!;
     const lightDark = modifiers.filter((m) => getLightDark(m));
     // One color-scheme sets every modifier written with light-dark(): each is on the side of the one asked for.
@@ -1637,40 +1639,53 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         return undefined;
       }
     };
-    /** What a text in the stylesheet is where an input applies. A `calc()` or a `color-mix()` stays as written, and equals no value. */
-    const standing = (text: string, under: Record<string, string>) =>
-      text.replace(/var\((--[^(),\s]+)\)/g, (whole, prop: string) => {
+    /** Whether a text written for `who` in `mode` is its value where an input applies: each `var()` is read there. */
+    const stands = (text: string, who: string, mode: string, under: Record<string, string>) => {
+      const wanted = at(who, under);
+      const read = text.replace(/var\((--[^(),\s]+)\)/g, (whole, prop: string) => {
         const lookup = lookupOf(prop);
         return (lookup && at(lookup, under)) ?? whole;
       });
-    /** Whether the later of two modifiers changes no value of a path there: it has the initial value of a member left out, or a text alone. */
-    const added = (who: string, m: ModeModifier, context: string) => {
-      const [here, ...others] = [context, ...m.contexts].map((c) => collection.modeNamed(`${m.name}=${c}`));
-      const [, owner, member] = /^(.*)\.([^.]*)$/.exec(who)!;
-      return leftOut(owner, here).includes(member) || others.every((mode) => sameIn(who, here, mode));
+      if (read === wanted || !/\b(?:calc|min|max|clamp|round|color-mix)\(/.test(read)) return read === wanted;
+      // The browser computes this one, and so does the core: the value as authored is asked of it, as a token of the two together.
+      try {
+        const { owner, rest } = ownerOf(who);
+        const { $type, $value } = collection.getToken(referencePath(owner), mode)!;
+        const both = resolver.resolveContextsToDesignSystem([under], undefined, collection.name);
+        const probe = `${referencePath(owner)} as it stands`;
+        both.getCollection(collection.name)!.setToken(probe, new DesignToken($value, $type!));
+        const value = both.resolveToken(`${collection.name}.${probe}`, resolver.getModeName(under))!.$value;
+        return spellAs(typeAt(who, undefined), getAt(value, rest.join('.'))) === wanted;
+      } catch {
+        return false;
+      }
     };
     type Found = Map<string, { props: string[]; first: string; second: string; advice: string }>;
-    const [found, over]: Found[] = [new Map(), new Map()];
+    const [found, over, alone]: Found[] = [new Map(), new Map(), new Map()];
     const tell = (all: Found, prop: string, owner: string, first: string, second: string, advice: string) => {
-      const key = [owner, first, second, advice].join('\0');
+      // `over` and `alone` have one sentence for a token and a pair: its members come last, and theirs is the advice that holds for all.
+      const key = [owner, first, second, all === found ? advice : ''].join('\0');
       const known = all.get(key);
-      if (known) known.props.push(prop);
-      else all.set(key, { props: [prop], first, second, advice });
+      if (known) {
+        known.props.push(prop);
+        known.advice = advice;
+      } else all.set(key, { props: [prop], first, second, advice });
     };
     for (const [prop, who] of new Map(everything.map((w) => [w.prop, w.who]))) {
       const said = texts.get(prop);
-      if (!said || who === undefined) continue;
+      if (who === undefined) continue;
       const { owner, rest } = ownerOf(who);
       let on: ReturnType<typeof resolver.dependsOn>;
-      let links: NonNullable<TokenContexts['chains']['$value']>['links'];
+      let chain: TokenContexts['chains']['$value'];
       try {
         on = resolver.dependsOn(referencePath(owner));
-        links = resolver.contextsOf(referencePath(owner)).chains.$value?.links ?? [];
+        chain = resolver.contextsOf(referencePath(owner)).chains.$value;
       } catch (err) {
         // Not a token of the resolver's document (one added by hand): nothing to say about it.
         if (err instanceof PathNotFoundError) continue;
         throw err;
       }
+      const links = chain?.links ?? [];
       const depends = [...on.direct, ...on.through];
       const type = typeAt(who, undefined);
       const usual = at(who, {});
@@ -1683,17 +1698,36 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           const same = ([name, c]: string[]) => textOf(who, collection.modeNamed(`${name}=${c}`)) === text;
           if (Object.entries(input(other, second)).every(same)) return true;
         }
-        const both = { ...input(m, context), ...input(other, second) };
-        return standing(text, both) === at(who, both);
+        return stands(text, who, collection.modeNamed(`${m.name}=${context}`), { ...input(m, context), ...input(other, second) });
       };
-      const advice = (pairs: number) =>
-        pairs > 0
-          ? "Spell the modifiers with a selector or an at-rule and use bind: 'chain'"
-          : rest.length > 0 || BLOCK_TYPES.has(type ?? '')
-            ? "bind: 'chain' does not chain a text style or a member: give the member a token of its own"
-            : references === 'resolve' && on.through.length > 0
+      // Under 'resolve' the chain is refused where a value refers to a token that a modifier changes: see `chains`.
+      const refers = () =>
+        [chain?.base, ...links.flatMap((link) => Object.values(link.steps).map((step) => ('value' in step ? step.value : undefined)))]
+          .flatMap((value) => referencesIn(value))
+          .some(({ to }) => Object.values(resolver.dependsOn(referencePath(ownerOf(`${collection.name}.${to}`).owner))).flat().length > 0);
+      // One modifier written with light-dark() refuses the chain for all of them.
+      const advice =
+        rest.length > 0 || BLOCK_TYPES.has(type ?? '')
+          ? "bind: 'chain' does not chain a text style or a member: give the member a token of its own"
+          : lightDark.length > 0
+            ? "Spell the modifiers with a selector or an at-rule and use bind: 'chain'"
+            : references === 'resolve' && refers()
               ? "Use references: 'var' with bind: 'chain'"
               : "Use bind: 'chain'";
+      // The text of the defaults, where neither of two modifiers has a line for it.
+      const mode = collection.getDefaultMode();
+      const plain = textOf(who, mode);
+      const able = modifiers.filter((m) => !said?.has(m.name) && depends.includes(m.name));
+      for (const [i, second] of able.entries()) {
+        for (const first of able.slice(0, i)) {
+          if (plain === undefined || (getLightDark(first) && getLightDark(second))) continue;
+          const wrong = spelled(first).some((a) =>
+            spelled(second).some((b) => !stands(plain, who, mode, { ...input(first, a), ...input(second, b) })),
+          );
+          if (wrong) tell(alone, prop, owner, first.name, second.name, advice);
+        }
+      }
+      if (!said) continue;
       for (const silent of modifiers) {
         // Under 'var' a block writes the text, which follows what it refers to: only what the modifier itself gives is lost.
         if (said.has(silent.name) || !(references === 'var' ? on.direct : depends).includes(silent.name)) continue;
@@ -1701,22 +1735,20 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         if (back.some((context) => at(who, input(silent, context)) !== usual)) continue;
         for (const writer of modifiers) {
           if (!said.has(writer.name) || !depends.includes(writer.name)) continue;
-          const pairs = [writer, silent].filter((m) => getLightDark(m)).length;
-          if (pairs === 2) continue; // taken together already
+          if (getLightDark(writer) && getLightDark(silent)) continue; // taken together already
           const lost = [...said.get(writer.name)!].some(([context, text]) => back.some((b) => !right(text, writer, context, silent, b)));
           if (!lost) continue;
-          tell(found, prop, owner, writer.name, silent.name, advice(pairs));
+          tell(found, prop, owner, writer.name, silent.name, advice);
         }
       }
       if (references !== 'var') continue;
       const blocks = modifiers.filter((m) => said.has(m.name) && !getLightDark(m));
       for (const [i, later] of blocks.entries()) {
         for (const earlier of blocks.slice(0, i)) {
-          const wrong = [...said.get(later.name)!].some(
-            ([context, text]) =>
-              added(who, later, context) && [...said.get(earlier.name)!.keys()].some((c) => !right(text, later, context, earlier, c)),
+          const wrong = [...said.get(later.name)!].some(([context, text]) =>
+            [...said.get(earlier.name)!.keys()].some((c) => !right(text, later, context, earlier, c)),
           );
-          if (wrong) tell(over, prop, owner, earlier.name, later.name, advice(0));
+          if (wrong) tell(over, prop, owner, earlier.name, later.name, advice);
         }
       }
     }
@@ -1729,6 +1761,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       over: [...over.values()].map(
         ({ props, first, second, advice }) =>
           `[@toghen/postcss] ${words(props)} under '${first}' and '${second}', and the later block wins where both apply, with a value that is not the one of the two together. ${advice}, or declare the combination yourself.`,
+      ),
+      alone: [...alone.values()].map(
+        ({ props, first, second, advice }) =>
+          `[@toghen/postcss] ${words(props)} where '${first}' and '${second}' both apply, and under neither alone, so the blocks of both leave ${props.length > 1 ? 'them' : 'it'} out: where both apply, the value without the two stays. ${advice}, or declare the combination yourself.`,
       ),
     };
   }
