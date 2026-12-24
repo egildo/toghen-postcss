@@ -1064,3 +1064,27 @@ every context with a spelling, and the parent context no longer has to be known.
 **Older than this round, not fixed:** both lines under *Noticed, not fixed* in the entry before this one. Version 0.3.0 gives the same CSS for them, and says nothing either.
 
 **Open:** a part's style that has a letter spacing in one context only, in a group with a `letterSpacing` beside its `font`. In the other contexts the part writes `normal`, where a part that never has one gives the group's token back.
+
+## Built: two silences of `@toghen contexts`, answers 3 and 4 (24 December 2026)
+
+**Status:** built, not released. Both were under *Noticed, not fixed* in the entry of the rulings, and the owner answered *a* to both: warn.
+
+- **3a. Two modifiers that both write a token, under `references: 'var'` without `bind`.** The later block wins whole. It is warned of where the value left standing is not the one of the two contexts together. The later block can be the one of a default context. It is also said where the later one writes the token again only because what it refers to changes, as in the test document of the chains, where `high` takes the alert colour of `dark` away.
+- **4a. A token that no modifier changes alone, and two change together.** No block writes it. It is warned of under either setting. `bind: 'chain'` puts it right under `references: 'var'`, and under `'resolve'` only where no value of the token refers to a token that a modifier changes.
+
+Both are always warnings, also under `onUnresolved: 'throw'`. Each names a token and a pair of modifiers once. Where a composite has different faults in its own property and in its members, or the ruling 37 message beside one of these, each fault has its message, about different properties.
+
+**Changed with them, in the messages of ruling 37:**
+
+- **The advice under `'resolve'`** was `Use bind: 'chain'` for a token whose value refers to a token that one of its own modifiers changes. The chain is refused there. The message now names `references: 'var'` too.
+- **The advice beside `light-dark()`.** One modifier written with it refuses the chain for all, so the message says to spell it otherwise, also where the pair named is of two others. A member and a text style keep their own advice there.
+- **A `calc()`, `min()`, `max()`, `clamp()`, `round()` or `color-mix()`** equalled no value, so a text that computes to the right value was reported. The core computes it now.
+
+**Measured,** on documents made at random with two or three modifiers of two or three contexts, some with `light-dark()`, each pair of contexts compared with the value the resolver gives: about 4000 documents in a small simulation of the cascade, and 119 with two modifiers in Chromium 153. No warning named a value that was right, and the chain it names gave the right value each time, under the setting it names. The stylesheet of `@toghen/ui` is the same byte for byte, with no warning.
+
+**Not reported, known:**
+
+- What takes three modifiers to show.
+- Under `'var'`, a member of a token that is one reference to a composite, where the fault is in that composite: the composite is named.
+- A token that a later `light-dark()` modifier writes again with the text it has by default, over an earlier block. One document of about 1100 that had such a modifier.
+- With `bind: 'chain'` on, a member of a token that is one reference to a composite two modifiers change. Its line can be wrong and nothing is said. It is older than this change.

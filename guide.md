@@ -818,6 +818,18 @@ Without the option, the build also says when one modifier changes a token and a 
 
 This one stops the build under `onUnresolved: 'throw'`.
 
+Two more are only warnings. Under `references: 'var'`, both modifiers can write a value of their own, and the later block, also that of its default context, takes the earlier one's away:
+
+```text
+--surface-stripe changes under 'theme' and 'density', and the later block wins where both apply, with a value that is not the one of the two together. Use bind: 'chain', or declare the combination yourself.
+```
+
+And a token can change only where two modifiers both apply. For example, compact points it at a token of the same value, and dark changes that one:
+
+```text
+--surface-stripe changes where 'theme' and 'density' both apply, and under neither alone, so the blocks of both leave it out: where both apply, the value without the two stays. Use bind: 'chain', or declare the combination yourself.
+```
+
 ## Theme a system with a map
 
 The same resolver document with another overrides map gives another stylesheet. The map sends a file reference, as the document writes it, to another file. The example's [warm.overrides.json](https://codeberg.org/Toghen/lib/src/branch/main/example/warm.overrides.json) reads `roles.warm.tokens.json` wherever the document says `roles.tokens.json`. Build the system twice, once with the map, and run the plugin once per system:
