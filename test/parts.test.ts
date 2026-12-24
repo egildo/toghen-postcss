@@ -448,6 +448,30 @@ describe("a part's mixin", () => {
       }
     });
 
+    it('and leaves a letter spacing to the token beside the style, where the style has one in another context alone', async () => {
+      // dark gives the style one; by default the group's own token says it, before the style or after
+      const wide = { font: text({ letterSpacing: px(2) }) };
+      for (const tag of [
+        { letterSpacing: spacing(1), font: text(), hover: wide, pressed: { font: text() } },
+        { font: text(), letterSpacing: spacing(1), hover: wide, pressed: { font: text() } },
+      ]) {
+        const d = doc(defaultButton(), { tag });
+        (d.modifiers as any).theme.contexts.dark = [{ ui: { tag: { font: { $value: text({ letterSpacing: px(4) }).$value } } } }];
+        for (const typography of TYPOGRAPHY) {
+          const { css } = await toghen('@toghen mixins;', { onUnresolved: 'throw', typography }, d);
+          assert.deepEqual(
+            body(css, '--ui-tag')!
+              .split(' @contents')[0]
+              .match(/(?<!-)letter-spacing: [^;]+/g),
+            ['letter-spacing: var(--_ui-tag-letter-spacing, var(--ui-tag-letter-spacing, 1px))'],
+          );
+          assert.match(body(css, '--ui-tag-hover')!, /--_ui-tag-letter-spacing: var\(--ui-tag-hover-font-letter-spacing, 2px\)/);
+          assert.match(body(css, '--ui-tag-pressed')!, /^--_ui-tag-letter-spacing: initial; /);
+          assert.doesNotMatch(body(css, '--ui-tag-pressed')!, /normal/);
+        }
+      }
+    });
+
     it('and takes nothing away that no mixin writes', async () => {
       const silent = { $extensions: { 'com.toghen': { css: { write: false } } } };
       const tag = { font: text(), hover: { font: { ...text({ letterSpacing: px(2) }), ...silent } }, pressed: { font: text() } };
