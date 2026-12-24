@@ -494,7 +494,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
 
   /** For each stylesheet, the order statement already written in each layer, by the layer's full name. */
   const orders = new WeakMap<Node, Map<string, string>>();
-  /** What each directive has reported, by message: a context block asks again for every context. */
+  /** What each node has said, by message: a context block asks again for every context. */
   const reported = new WeakMap<Node, Set<string>>();
   /** The value the plugin wrote at a declaration, rewritten or written by a directive: what it wrote is output, not input. */
   const wrote = new WeakMap<Node, string>();
@@ -739,7 +739,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         path = inCollection(split.path);
         // A leading dot is reported as written, not as `ds..x`.
         shown = split.path.startsWith('.') ? split.path : path;
-        return read(node, path, given, split.form);
+        return read(node, result, path, given, split.form);
       } catch (err) {
         report(node, result, failure(shown, mode, err));
         return original;
@@ -749,16 +749,28 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
 
   /**
    * What `toghen(path[, mode])` writes at a node: the property read, with the default as its fallback, unless the
-   * call asks for the value (`as value`, or a mode of its own). Throws; the caller reports.
+   * call asks for the value (`as value`, or a mode of its own) or stands where CSS takes nothing else. Throws; the
+   * caller reports.
    */
-  function read(node: Node, path: string, rawMode: string | undefined, form?: 'value', entry?: Entry): string {
+  function read(node: Node, result: Result, path: string, rawMode: string | undefined, form?: 'value', entry?: Entry): string {
     collectionOf(path);
     const mode = rawMode ?? defaultMode;
     // Resolved first, so a bad path fails with the core's message either way.
     system.resolveValue(path, mode);
     const literal = write(path, mode, false);
     // The value, as asked: the property holds the value of the context it is read in, which a mode of the call is not.
-    if (form === 'value' || rawMode !== undefined) return literal;
+    if (form === 'value' || rawMode !== undefined || inDescriptor(node)) return literal;
+    // A member an author reads, of a token some part gives whole: the part sets the local property of the whole alone.
+    if (node.type === 'decl') {
+      const { owner, rest } = ownerOf(path);
+      const whole = rest.length > 0 ? repointed().get(propertyOf(owner, mode) ?? '') : undefined;
+      if (whole && !repointed().has(propertyName(path)))
+        warnOnce(
+          node,
+          result,
+          `[@toghen/postcss] "${path}" does not follow a part: a part of "${whole.component}" gives "${owner}" whole, and this read keeps the member at rest. Read "${owner}" whole, or give the member a token of its own, in the group and in the part.`,
+        );
+    }
     // An entry says which property it reads (a member's), or that it has none; a plain read of a declared member reads that member's.
     const property = entry && entry.own !== undefined ? entry.own : (propertyOf(path, mode) ?? null);
     // A declaration of the very property it would read (`--a: t(a)`) is not given a `var()` of itself: that is a cycle.
@@ -1520,14 +1532,15 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     const rel = (lookup: string) => lookup.slice(collection.name.length + 1);
     const full = (at: string) => `${collection.name}.${at}`;
     const relTokens = lookups.map(rel);
-    // A member that cannot be written is reported and left out, and the rest of the mixin is written.
+    const leftOut = (prop: string, lookup: string) => comment(`${prop} is left out: "${lookup}" cannot be written in CSS.`);
+    // A member that cannot be written is reported, a comment stands in its place, and the rest of the mixin is written.
     const body = (entries: Entry[]): ChildProps[] =>
       entries.flatMap((e) => {
         try {
-          return [{ prop: e.prop, value: read(reading, e.lookup, undefined, undefined, e) }];
+          return [{ prop: e.prop, value: read(reading, result, e.lookup, undefined, undefined, e) }];
         } catch (err) {
           reportOnce(atRule, result, failure(e.lookup, defaultMode, err));
-          return [];
+          return [leftOut(e.prop, e.lookup)];
         }
       });
 
@@ -1589,19 +1602,20 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       try {
         const direct = t.slice(0, t.lastIndexOf('.')) === part;
         const twins = twinExists || direct ? twinsOf(lookup, full(twin), mode) : [];
-        for (const [member, to] of twins) out.push({ prop: local(to), value: read(reading, member, undefined, undefined) });
+        for (const [member, to] of twins) out.push({ prop: local(to), value: read(reading, result, member, undefined, undefined) });
         const prop = cssIdentifier(t.slice(part.length + 1));
         if (direct && isProperty(prop) && !unwritten(lookup, mode)) {
           const isTypography = system.resolveToken(lookup, mode)?.$type === 'typography';
           const entries: Entry[] = isTypography ? typographyEntries(lookup, mode) : [{ prop, lookup }];
           for (const e of entries) {
             if (!twins.some(([member]) => member === e.lookup))
-              out.push({ prop: e.prop, value: read(reading, e.lookup, undefined, undefined, e) });
+              out.push({ prop: e.prop, value: read(reading, result, e.lookup, undefined, undefined, e) });
           }
         }
       } catch (err) {
-        // A token that cannot be written here is reported and left out, as in a group.
+        // A token that cannot be written here is reported and left out, with a comment, as in a group.
         reportOnce(atRule, result, failure(lookup, defaultMode, err));
+        out.push(leftOut(cssIdentifier(t.slice(t.lastIndexOf('.') + 1)), lookup));
       }
       return out;
     };
@@ -2213,12 +2227,22 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     return parent ? undefined : `[@toghen/postcss] ${refusal}`;
   }
 
+  /** Whether a node says a message for the first time. */
+  function first(node: Node, message: string): boolean {
+    const said = reported.get(raw(node)) ?? new Set<string>();
+    if (said.has(message)) return false;
+    reported.set(raw(node), said.add(message));
+    return true;
+  }
+
   /** {@link report}, once per directive and message. */
   function reportOnce(node: Node, result: Result, message: string): void {
-    const said = reported.get(raw(node)) ?? new Set<string>();
-    if (said.has(message)) return;
-    reported.set(raw(node), said.add(message));
-    report(node, result, message);
+    if (first(node, message)) report(node, result, message);
+  }
+
+  /** A warning whatever `onUnresolved` says, once per node and message. */
+  function warnOnce(node: Node, result: Result, message: string): void {
+    if (first(node, message)) node.warn(result, message);
   }
 
   /** Applies `onUnresolved` to one failure. Returns only when it did not throw. */
@@ -2314,6 +2338,13 @@ interface ChainPlan {
 /** The local property a part sets for a token's own: `--_` and the name without its `--`. */
 function local(property: string): string {
   return property.replace(/^--/, '--_');
+}
+
+/** The at-rules whose declarations are descriptors: CSS allows a `var()` in the value of a property, and in no descriptor. */
+const DESCRIPTORS = /^(?:property|font-face|counter-style|font-palette-values)$/i;
+
+function inDescriptor({ parent }: Node): boolean {
+  return parent?.type === 'atrule' && DESCRIPTORS.test((parent as AtRule).name);
 }
 
 /** A name as a custom-property identifier: whitespace as `-`, anything an identifier cannot hold escaped. */

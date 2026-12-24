@@ -386,6 +386,42 @@ describe("a part's mixin", () => {
   });
 });
 
+describe('a read of one member of a token a part gives whole', () => {
+  const border = (width: number) => ({ $type: 'border', $value: { width: { value: width, unit: 'px' }, style: 'solid', color: INK } });
+  const font = (size: number) => ({
+    $type: 'typography',
+    $value: { fontFamily: ['Inter'], fontSize: rem(size), fontWeight: 400, lineHeight: 1.5 },
+  });
+  const button = { border: border(1), outline: border(1), font: font(1), hover: { border: border(2), font: font(2) } };
+  const warning = (whole: string, member: string) =>
+    `[@toghen/postcss] "ds.ui.button.${whole}.${member}" does not follow a part: a part of "ds.ui.button" gives "ds.ui.button.${whole}" whole, and this read keeps the member at rest. Read "ds.ui.button.${whole}" whole, or give the member a token of its own, in the group and in the part.`;
+
+  it('is written, and warned of once, also under throw', async () => {
+    for (const onUnresolved of ['warn', 'throw'] as const) {
+      const out = await toghen('a { border-width: t(ui.button.border.width) t(ui.button.border.width); }', { onUnresolved }, doc(button));
+      assert.equal(norm(out.css), 'a { border-width: var(--ui-button-border-width, 1px) var(--ui-button-border-width, 1px) }');
+      assert.deepEqual(out.warnings, [warning('border', 'width')]);
+    }
+  });
+
+  it("is warned of for a text style's member that the font shorthand carries, and not under typography: 'block'", async () => {
+    const read = 'a { font-size: t(ui.button.font.fontSize); }';
+    assert.deepEqual((await toghen(read, { typography: 'font' }, doc(button))).warnings, [warning('font', 'fontSize')]);
+    const block = await toghen(read, {}, doc(button));
+    assert.deepEqual(block.warnings, []);
+    assert.match(block.css, /var\(--_ui-button-font-font-size, /);
+  });
+
+  it('is silent for the value, for the whole token, for a border no part gives, and for what the directives read', async () => {
+    const out = await toghen(
+      '@toghen contexts; @toghen mixins; a { border-width: t(ui.button.border.width as value); border: t(ui.button.border); outline-width: t(ui.button.outline.width); }',
+      { typography: 'font' },
+      doc(button),
+    );
+    assert.deepEqual(out.warnings, []);
+  });
+});
+
 describe('a group that extends another', () => {
   const small = {
     'button-small': { $extends: '{ui.button}', paddingBlock: { $type: 'dimension', $value: rem(0.25) } },
