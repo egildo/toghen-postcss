@@ -1120,3 +1120,58 @@ With `bind: 'chain'` under `references: 'resolve'`, the token `["{f}", "serif"]`
 ## Released: 0.4.1 (25 December 2026)
 
 The entries above marked *not released* since the last release are in this version.
+
+## Ruled and built: the questions of 25 December 2026 (25 December 2026)
+
+**Status:** built, not released. The answers 4a, 5a, 6a, 11a, 16a and 17a, for this package.
+
+**The rulings:**
+
+- **4a. A token with no value in one context, where a second modifier gives it one.** No block of the first writes it there, so another value stays. It is a warning, also under `onUnresolved: 'throw'`, and under both settings of `references`. It names the context, the two modifiers and the way out. This closes *Not reported, known, one more* in the entry on the font family in a chain. Where the default context has no spelling, the message was that the token changes under neither alone. It is the new one now, which says what is wrong.
+- **5a. A group that gets no mixin because of a key that is no CSS property** is warned of where an `@apply` in the same stylesheet names the group. The message names the group and each such key. It is always a warning.
+- **6a. With `bind: 'chain'`, a member of a token that is one reference to a whole composite** gets the `Cannot chain` warning, where the composite has no property for the member and two modifiers change it. This closes the last line of *Not reported, known* in the entry on the two silences.
+- **11a. Plain words for *fall-through* and *home modifier*** in the specs. *Chain*, *link* and *hole* stay, and lib's glossary defines them.
+- **16a. The default of the mixins polyfill stays the recommendation.** No document of this package shows `preserve: true` as the setup. The guide says what it does.
+- **17a. Two shapes of a font family, and a needless warning.** A name beside a reference in one string is quoted, `var(--font-brand), "3D Font"`. A list that refers to such a string has each of its names on its own. And under `references: 'resolve'` with `bind: 'chain'`, nothing is said of a token that refers to another where one modifier alone is behind both.
+
+**Why the `@apply` decides in 5a.** The other rule considered was a group with some keys that are properties and one that is not. The tokens of `@toghen/ui` have such a group that is no component: a scale of spaces with the keys `0` to `6` and one `inset`. An `@apply` says that the author wants the mixin, and there is no guess in it. The limit: an `@apply` in a stylesheet that is processed on its own, without the `@toghen mixins`, is not seen. The polyfill cannot expand that one either.
+
+**What changes in the CSS:** only font families of the two shapes. An index in such a list counts the names as they are written.
+
+**Measured:**
+
+- The stylesheet of lib's five example documents and of the tokens of `@toghen/ui`, before and after, under every setting of `references`, `typography`, `composites` and `bind`: 96 runs, no difference in the CSS or in the warnings.
+- Documents made at random with one or two modifiers of two or three contexts, in a small simulation of the cascade. For each combination of contexts, the value the stylesheet gives was compared with the value the resolver gives; with the chain, also with the two modifiers on nested elements.
+  - *4a:* with colours and dimensions alone, version 0.4.1 left 24 wrong values unsaid under `'var'` and 21 under `'resolve'`, in about 2000 documents. Now none was found in 735 documents of the same series.
+  - *4a, false alarms:* one, in that series. There the token's text is wrong and what it refers to is wrong too, which has a warning of its own, and the two faults give the right value together.
+  - *6a:* with many borders, 7 wrong members unsaid in 665 documents before, none in 660 after.
+  - *17a, the warning:* 372 documents with one modifier. No wrong value, and no warning of this kind.
+
+**Not measured:** no browser was opened. `light-dark()` with a token that has no value on one side was tried on one document, not at random.
+
+**Noticed, not fixed:**
+
+- **A member of a text style that no context gives alone, and two together do.** Nothing declares it, so there is no value at `:root` to be wrong, and no warning. An example is a letter spacing.
+- **Without the chain, under `'var'`, a member of a token that one modifier points at a composite and a second changes there,** where the composite has no property for the member. It can be wrong and nothing is said. It is what 6a is with the chain.
+- **With the chain, under `'resolve'`, a text style that has no value by default** and refers to a family that a second modifier changes. It can be wrong and nothing is said.
+- **A false alarm of ruling 37.** A font family with a name in quotes that has no value by default is said to be given back, though its value is right. The message goes through `onUnresolved`, so it stops a build under `'throw'`.
+- **A reference inside one name of a family,** `"{font.brand} Pro"`, under `'var'`: `var(--font-brand) Pro` is no CSS where the brand's name needs quotes.
+
+## The review of the questions of 25 December 2026 (25 December 2026)
+
+**Status:** built, not released.
+
+**Two faults found in the entry above, and repaired:**
+
+- **5a.** The warning was also given where the stylesheet has a mixin of that name written by hand, such as `@mixin --space(--n)` beside a scale `space`. The `@apply` asks for that one, and it works. Now nothing is said there.
+- **17a.** An entry of a list that is itself a string with a reference in it kept the old fault. `["{font.brand}, 3D Font", "serif"]` was written `var(--font-brand), 3D Font, serif` under `'var'`, which CSS does not accept, and `"Brand Sans, 3D Font", serif` under `'resolve'`. Now it is three names under both, with the chain too, and an index counts them. An entry that holds a comma and refers to nothing is still one name.
+
+**Measured:** families made at random (strings, lists, references, text styles), written under both settings of `references` and `typography`, with and without the chain, and read by index. The names expected were worked out from the document without the plugin. 1826 documents, no difference.
+
+**The two noticed faults of a token with no value by default have one cause.** They are the text style that can be wrong with nothing said, and the false alarm on a font family. The first happens without the chain too, under `'resolve'` with `typography: 'font'`. The comparison with the resolver asks for the token's type in the default context only, where it has none, so the value is spelled without its type. Asking in every context cured both in a trial. It is not in this change.
+
+**Noticed, not fixed:** with a modifier written with `light-dark()`, under `'var'`, a token can be wrong and nothing is said. The two sides have one text there, so the token has no pair, and a block of the second modifier wins with another. It was so before this round, and all the tokens in the cases looked at had a value in every context.
+
+## Released: 0.4.2 (25 December 2026)
+
+The entries of 25 December 2026 above that no earlier release holds are in this version.

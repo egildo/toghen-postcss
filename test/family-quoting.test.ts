@@ -176,3 +176,90 @@ describe('the same spelling in every place a family is written', () => {
     assert.equal(await kept('p { a: t(font.inText.0); b: t(font.inText.1); }'), 'p { a: Zeta; b: serif; }');
   });
 });
+
+describe('a family written as one string with a reference in it', () => {
+  const family = ($value: unknown) => ({ $type: 'fontFamily', $value });
+  const system = () => {
+    const font = {
+      brand: family('Brand Sans'),
+      beside: family('{font.brand}, 3D Font'),
+      text: family('{font.brand}, Inter'),
+      stack: family(['{font.text}', 'serif']),
+      again: family(['Zeta', '{font.stack}', '{font.comma}']),
+      alias: family('{font.stack}'),
+      comma: family(['Alpha, Beta']),
+    };
+    const text = {
+      body: { $type: 'typography', $value: { fontFamily: ['{font.text}', 'serif'], fontSize: rem(1), fontWeight: 400, lineHeight: 1.5 } },
+    };
+    const copy = { $type: 'typography', $value: '{text.body}' };
+    return new Resolver({
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { base: { sources: [{ font, text, copy }] } },
+      resolutionOrder: [{ $ref: '#/sets/base' }],
+    } as ResolverDocument).resolveAllToDesignSystem();
+  };
+  const css = async (input: string, options: Partial<ToghenPluginOptions> = {}) =>
+    (await postcss([toghenPlugin({ system: system(), onUnresolved: 'throw', ...options })]).process(input, { from: undefined })).css
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  it("quotes the name beside the reference under references: 'var'", async () => {
+    assert.equal(
+      await css(':root { @toghen declare ds.font.beside; }', { references: 'var' }),
+      ':root { --font-beside: var(--font-brand), "3D Font"; }',
+    );
+  });
+
+  it('writes each of its names as a name in a list that refers to it', async () => {
+    const out = await css(':root { @toghen declare ds; }', { typography: 'font' });
+    for (const line of [
+      '--font-stack: "Brand Sans", Inter, serif;',
+      '--font-again: Zeta, "Brand Sans", Inter, serif, "Alpha, Beta";',
+      '--font-alias: "Brand Sans", Inter, serif;',
+      '--text-body: 400 1rem/1.5 "Brand Sans", Inter, serif;',
+      '--copy: 400 1rem/1.5 "Brand Sans", Inter, serif;',
+    ])
+      assert.ok(out.includes(line), `${line} in ${out}`);
+    assert.match(await css('p { a: t(copy.fontFamily as value); }'), /a: "Brand Sans", Inter, serif;/);
+  });
+
+  it('reads the names apart in an entry of a list too', async () => {
+    const entry = new Resolver({
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { base: { sources: [{ brand: family('Brand Sans'), stack: family(['Zeta, {brand}, 3D Font', 'serif', 'Alpha, Beta']) }] } },
+      modifiers: {
+        theme: {
+          default: 'light',
+          contexts: { light: [], dark: [{ stack: family(['{brand}, 4D Font']) }] },
+          $extensions: { 'com.toghen': { css: { selector: "[data-theme='{context}']" } } },
+        },
+      },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }],
+    } as ResolverDocument).resolveContextsToDesignSystem();
+    for (const bind of [undefined, 'chain'] as const) {
+      const [kept, resolved] = await Promise.all(
+        (['var', 'resolve'] as const).map((references) => css('@toghen contexts;', { system: entry, references, bind })),
+      );
+      for (const line of ['Zeta, var(--brand), "3D Font", serif, "Alpha, Beta"', 'var(--brand), "4D Font"'])
+        assert.ok(kept.includes(line), `${line} in ${kept}`);
+      for (const line of ['Zeta, "Brand Sans", "3D Font", serif, "Alpha, Beta"', '"Brand Sans", "4D Font"'])
+        assert.ok(resolved.includes(line), `${line} in ${resolved}`);
+    }
+    for (const references of ['var', 'resolve'] as const)
+      assert.equal(
+        await css('p { a: t(stack.1 as value); b: t(stack.2); c: t(stack.4); }', { system: entry, references }),
+        'p { a: "Brand Sans"; b: "3D Font"; c: "Alpha, Beta"; }',
+      );
+  });
+
+  it('counts an index in the list as it is written', async () => {
+    const names = 'p { a: t(font.stack.0 as value); b: t(font.stack.1 as value); c: t(font.stack.2 as value); }';
+    for (const references of ['resolve', 'var'] as const)
+      assert.equal(await css(names, { references }), 'p { a: "Brand Sans"; b: Inter; c: serif; }');
+    // under 'var' an entry that stands for two names is no name of its own
+    assert.equal(await css('p { a: t(font.stack.0); b: t(font.stack.1); }', { references: 'var' }), 'p { a: "Brand Sans"; b: Inter; }');
+  });
+});
