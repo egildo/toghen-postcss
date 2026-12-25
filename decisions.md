@@ -1187,3 +1187,27 @@ The entries of 25 December 2026 above that no earlier release holds are in this 
 **Measured,** on font families and text styles made at random, many with no value by default, with two modifiers, in a small simulation of the cascade. For each combination of contexts, the value shown was compared with the one of the same document with those contexts as its defaults. 1504 stylesheets could be judged in every combination. Version 0.4.2 left 51 wrong values unsaid, and now none is. It gave 42 false alarms, and now 6, all under `'var'` and all given before too. The CSS of all 5860 stylesheets written is the same byte for byte.
 
 **Not covered:** the 6 that are left. Each is about a token that has a value by default. In the one looked into, its text reads a token that has no value in one context. A token with a different type in two contexts is asked about with the first type found.
+
+## Built: a member that one modifier takes from a composite and a second changes there, answer 3a (25 December 2026)
+
+**Status:** built, not released. Answer 3 of the nine questions was *a*: warn. It is what 6a is without the chain, and closes that line of *Noticed, not fixed* in the entry of the rulings.
+
+Dark points `card.border` at `line.thick`, and compact changes the colour of `line.thick`. That composite has no property for its colour, since `thick` is no border property. So dark's block holds the colour itself, and with compact it is the wrong one. Under `references: 'var'` without `bind`, this is now a warning, also under `onUnresolved: 'throw'`. It names the property, the two modifiers and the way out.
+
+- **Two holes, one message.** Compact was not asked about, since it does not give `card.border`. And where dark comes later and both blocks write the member, dark was taken as right for what it gives. A context that takes the composite from the base counts as pointing at it.
+- **The way out is not the neighbours'.** Theirs, a token for the member, does not help while the token still refers to the whole composite. The composite is written out member by member, with a token for each value that changes. The block then holds a `var()`, which follows.
+- **Changed with it:** a `calc()` in such a member was compared as if it followed the composite. It is now compared as the composite's own text. So some of the older messages come where they were missing, and some false ones are gone.
+
+**Measured,** as in the entry above, on borders made at random that refer to one another, with two modifiers: 1720 stylesheets, half of them under `'var'`.
+
+- **Unsaid:** no member of a token that a modifier points at a composite, where the two modifiers together make it wrong. Version 0.4.2 left some unsaid in the same series.
+- **The way out:** followed as the message says for 116 members, it gave the right value in every combination each time. The script could not rewrite the document for 7 more messages.
+- **False alarms:** 6 new ones. In each the member's text is wrong, and so is the value of what it refers to, and the two faults give the right value together. It is the known kind of the entry on 4a.
+- **The CSS** is the same byte for byte. So are the CSS and the warnings of lib's five example documents and of the tokens of `@toghen/ui`, in 96 runs under every setting of `references`, `typography`, `composites` and `bind`.
+
+**Not measured:** no browser was opened. Transitions, three modifiers and `light-dark()` were not made at random.
+
+**Noticed, not fixed:**
+
+- **The same fault where no modifier points the token.** `card.border` is `{line.thin}` in every context, and two modifiers change `line.thin`. The composite is named where it is wrong itself. Where its own block comes last and is right, the member can still be wrong, and nothing is said.
+- **A wrong member under one modifier alone,** in the CSS. `card.border` is `{line.thin}`, whose width is `{w}`, 2px. Dark makes `w` 1px and the width of `line.thin` `calc({w} * 2)`, 2px again. The value of the member does not change, so dark's block leaves it out, and the `var(--w)` at `:root` gives 1px. Version 0.4.2 does the same, and nothing is said.

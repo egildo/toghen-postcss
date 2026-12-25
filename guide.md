@@ -855,7 +855,7 @@ Without the option, the build also says when one modifier changes a token and a 
 
 This one stops the build under `onUnresolved: 'throw'`.
 
-Three more are only warnings. Under `references: 'var'`, both modifiers can write a value of their own, and the later block, also that of its default context, takes the earlier one's away:
+Four more are only warnings. Under `references: 'var'`, both modifiers can write a value of their own, and the later block, also that of its default context, takes the earlier one's away:
 
 ```text
 [@toghen/postcss] --surface-stripe changes under 'theme' and 'density', and the later block wins where both apply, with a value that is not the one of the two together. Use bind: 'chain', or declare the combination yourself.
@@ -867,13 +867,21 @@ And a token can change only where two modifiers both apply. For example, compact
 [@toghen/postcss] --surface-stripe changes where 'theme' and 'density' both apply, and under neither alone, so the blocks of both leave it out: where both apply, the value without the two stays. Use bind: 'chain', or declare the combination yourself.
 ```
 
-Last, a token can have no value in one context, where the other modifier gives it one. For example, only light and compact give it a value. No block writes it under dark, so where dark and compact both apply light's value stays:
+A token can also have no value in one context, where the other modifier gives it one. For example, only light and compact give it a value. No block writes it under dark, so where dark and compact both apply light's value stays:
 
 ```text
 [@toghen/postcss] --surface-stripe has no value in context 'dark' of 'theme' alone, so no block writes it there. Where a context of 'density' that gives it one applies too, another value stays. Use bind: 'chain', or declare the combination yourself.
 ```
 
 Giving the token a value under dark is the simpler way out.
+
+Last, under `references: 'var'`, dark can point a border at a whole other border, and compact can change that one. `line.thick` has no property for its colour, since `thick` is no border property. So dark's block holds the colour itself, and no `var()` follows compact:
+
+```text
+[@toghen/postcss] --card-border-color changes under 'theme', which takes it from a composite that has no property for it, and 'density' changes that composite: the block of 'theme' holds the value without 'density', and it stays where both apply. Write that composite out member by member, with a token for each value that changes, or declare the combination yourself.
+```
+
+Give `line.thick` the colour `{ink.thick}`, and let compact change `ink.thick`. Dark's block then holds `var(--ink-thick)`, which follows.
 
 ## Theme a system with a map
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import postcss from 'postcss';
 import { Resolver, type ResolverDocument } from '@toghen/lib';
 import toghenPlugin, { type ToghenPluginOptions } from '../src/index.js';
+import { evaluate, flatten, worldScope } from './cascade.js';
 
 const px = (value: number) => ({ value, unit: 'px' });
 // With its `hex`, so a reference to it can be interpolated into a string.
@@ -995,5 +996,100 @@ describe('a token with no value by default, whose type only a context tells', ()
       "[@toghen/postcss] --body changes under 'density', and 'theme' gives it back as by default, so the block of 'theme' leaves it out: where both apply, the value of 'density' stays. bind: 'chain' does not chain a text style or a member: give the member a token of its own, or declare the combination yourself.",
     ]);
     assert.deepEqual((await run('@toghen contexts ds;', document(style, 'Foo Bar'), options)).warnings, []);
+  });
+});
+
+describe("a member that one modifier takes from a composite with no property for it, and a second changes there, under 'var'", () => {
+  type Tokens = Record<string, unknown>;
+  const attribute = (name: string) => ({ 'com.toghen': { css: { selector: `[data-${name}='{context}']` } } });
+  const color = (v: number) => ({ $type: 'color', $value: srgb(v) });
+  const border = (width: unknown, ink: unknown) => ({ $type: 'border', $value: { width, style: 'solid', color: ink } });
+  const to = (path: string) => ({ $type: 'border', $value: `{${path}}` });
+  // `thin` and `thick` are no border properties, so `line.thick` has no property for its colour
+  const lines = { line: { thin: border(px(1), srgb(0.2)), thick: border(px(2), srgb(0.4)) }, card: { border: to('line.thin') } };
+  const points = { card: { border: to('line.thick') } };
+  const document = (compact: Tokens, order = ['theme', 'density'], base: Tokens = lines, dark: Tokens = points) =>
+    ({
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { base: { sources: [base] } },
+      modifiers: {
+        theme: { default: 'light', contexts: { light: [], dark: [dark] }, $extensions: attribute('theme') },
+        density: { default: 'cosy', contexts: { cosy: [], compact: [compact] }, $extensions: attribute('density') },
+      },
+      resolutionOrder: [{ $ref: '#/sets/base' }, ...order.map((name) => ({ $ref: `#/modifiers/${name}` }))],
+    }) as unknown as ResolverDocument;
+  const said = (props: string) => {
+    const [it, holds, stays] = props.endsWith('change') ? ['them', 'values', 'they stay'] : ['it', 'value', 'it stays'];
+    return `[@toghen/postcss] ${props} under 'theme', which takes ${it} from a composite that has no property for ${it}, and 'density' changes that composite: the block of 'theme' holds the ${holds} without 'density', and ${stays} where both apply. Write that composite out member by member, with a token for each value that changes, or declare the combination yourself.`;
+  };
+  /** The warnings, and what dark and compact give together: the blocks are in the order they win in. */
+  const both = async (d: ResolverDocument) => {
+    const { css, warnings } = await run('@toghen contexts ds;', d, { references: 'var' });
+    const world = worldScope(flatten(css), [':root', "[data-theme='dark']", "[data-density='compact']"]);
+    return { warnings, shown: (prop: string) => evaluate(world[prop], world).trim() };
+  };
+  const orders = [
+    ['theme', 'density'],
+    ['density', 'theme'],
+  ];
+
+  it('is warned of, never an error, and the way out it names is right', async () => {
+    for (const order of orders) {
+      const wrong = await both(document({ line: { thick: border(px(2), srgb(1)) } }, order));
+      assert.equal(wrong.shown('--card-border-color'), '#666666');
+      assert.deepEqual(wrong.warnings, [said('--card-border-color changes')]);
+      const two = await both(document({ line: { thick: border(px(3), srgb(1)) } }, order));
+      assert.deepEqual(two.warnings, [said('--card-border-width and --card-border-color change')]);
+
+      const written = { ...lines, ink: color(0.4), line: { ...lines.line, thick: border(px(2), '{ink}') } };
+      const right = await both(document({ ink: color(1) }, order, written));
+      assert.equal(right.shown('--card-border-color'), '#ffffff');
+      assert.deepEqual(right.warnings, []);
+    }
+  });
+
+  it('is warned of where the first takes it from the composite by leaving the token as the base gives it', async () => {
+    // light gives a border of its own, so dark is what points at `line.thick`
+    const base = { ...lines, card: { border: to('line.thick') } };
+    for (const order of orders) {
+      const d = document({ line: { thick: border(px(2), srgb(1)) } }, order, base, {});
+      (d.modifiers as any).theme.contexts.light = [{ card: { border: border(px(1), srgb(0.2)) } }];
+      const wrong = await both(d);
+      assert.equal(wrong.shown('--card-border-color'), '#666666');
+      assert.deepEqual(wrong.warnings, [said('--card-border-color changes')]);
+    }
+  });
+
+  it('is warned of where the block of the second writes the member too, and the one of the first comes last', async () => {
+    const compact = { line: { thin: border(px(1), srgb(0)), thick: border(px(2), srgb(1)) } };
+    const d = document(compact, ['density', 'theme']);
+    // light, the default, has no block, so its line does not take the one of compact away
+    (d.modifiers as any).theme.$extensions = { 'com.toghen': { css: { contexts: { dark: { selector: "[data-theme='dark']" } } } } };
+    assert.deepEqual((await both(d)).warnings, [said('--card-border-color changes')]);
+  });
+
+  it('is warned of where the text has a calc(), which follows what it refers to and not the composite', async () => {
+    const w = { $type: 'dimension', $value: px(2) };
+    const base = { ...lines, w, line: { ...lines.line, thick: border('calc({w} * 2)', srgb(0.4)) } };
+    for (const order of orders) {
+      assert.deepEqual((await both(document({ line: { thick: border(px(9), srgb(0.4)) } }, order, base))).warnings, [
+        said('--card-border-width changes'),
+      ]);
+      assert.deepEqual((await both(document({ w: { $value: px(3) } }, order, base))).warnings, []);
+    }
+  });
+
+  it('says nothing where the value is right', async () => {
+    for (const order of orders) {
+      // the composite is changed to the values it has
+      assert.deepEqual((await both(document({ line: { thick: border(px(2), srgb(0.4)) } }, order))).warnings, []);
+      // the composite is `border`, which has a property for each member
+      const named = { bold: { border: border(px(2), srgb(0.4)) }, ...lines };
+      const compact = { bold: { border: border(px(2), srgb(1)) } };
+      const out = await both(document(compact, order, named, { card: { border: to('bold.border') } }));
+      assert.equal(out.shown('--card-border-color'), '#ffffff');
+      assert.deepEqual(out.warnings, []);
+    }
   });
 });

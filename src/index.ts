@@ -1624,9 +1624,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     }
     if (!plan && collection.resolver) {
       const writing = modifiers.filter((m) => !refused.has(m.name));
-      const { back, over, alone, none } = givenBack(collection, writing, everything, texts);
+      const { back, over, alone, none, held } = givenBack(collection, writing, everything, texts);
       for (const message of back) report(atRule, result, message);
-      for (const message of [...over, ...alone, ...none]) atRule.warn(result, message);
+      for (const message of [...over, ...alone, ...none, ...held]) atRule.warn(result, message);
     }
     collisions(atRule, result, everything);
     if (layered) orders.set(root, layerOrders.set(layer, order));
@@ -1641,7 +1641,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
    * And `over`, under 'var': the sentences for a line of a later block that wins over an earlier one with a value the two
    * together do not have. And `alone`: those for what neither modifier changes alone and the two change together, which no
    * block of theirs writes. And `none`: those for a context in which a token has no value, where a second modifier gives it
-   * one: no block writes it there, and the text of the defaults or of the second modifier's block stays.
+   * one: no block writes it there, and the text of the defaults or of the second modifier's block stays. And `held`, under
+   * 'var': those for a member that one takes from a composite with no property for it, and the other changes there.
    * ponytail: pairs of modifiers only; what takes three to show is not reported.
    */
   function givenBack(
@@ -1649,7 +1650,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     modifiers: ModeModifier[],
     everything: Written[],
     texts: Texts,
-  ): { back: string[]; over: string[]; alone: string[]; none: string[] } {
+  ): { back: string[]; over: string[]; alone: string[]; none: string[]; held: string[] } {
     const resolver = collection.resolver!;
     const lightDark = modifiers.filter((m) => getLightDark(m));
     // One color-scheme sets every modifier written with light-dark(): each is on the side of the one asked for.
@@ -1703,6 +1704,17 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         return undefined;
       }
     };
+    /**
+     * The token whose value a text is written from. For a member of a token that is one reference to a composite with no
+     * property for it, that is the composite (see `withVars`): the text follows what that one refers to, and not the composite.
+     */
+    const writtenFrom = (who: string, mode: string): string => {
+      const { owner, rest } = ownerOf(who);
+      const whole = rest.length > 0 && system.referencesOf(owner, mode).find((ref) => ref.at === '' && !ref.interpolated);
+      if (!whole) return owner;
+      const target = [whole.to, ...rest].join('.');
+      return propertyOf(target, mode) ? owner : writtenFrom(target, mode);
+    };
     // The system of an input, built once for all that is asked of it.
     const togethers = new Map<string, DesignSystem>();
     /** Whether a text written for `who` in `mode` is its value where an input applies: each `var()` is read there. */
@@ -1729,7 +1741,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       if (references !== 'var' || !/\b(?:var|calc|min|max|clamp|round|color-mix)\(/.test(text)) return false;
       // The browser computes this one, and so does the core: the value as authored is asked of it, as a token of the two together.
       try {
-        const { owner, rest } = ownerOf(who);
+        const { rest } = ownerOf(who);
+        const owner = writtenFrom(who, mode);
         const { $type, $value } = collection.getToken(referencePath(owner), mode)!;
         const name = resolver.getModeName(under);
         const both = togethers.get(name) ?? resolver.resolveContextsToDesignSystem([under], undefined, collection.name);
@@ -1743,7 +1756,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       }
     };
     type Found = Map<string, { props: string[]; first: string; second: string; advice: string }>;
-    const [found, over, alone, none]: Found[] = [new Map(), new Map(), new Map(), new Map()];
+    const [found, over, alone, none, held]: Found[] = [new Map(), new Map(), new Map(), new Map(), new Map()];
     const tell = (all: Found, prop: string, owner: string, first: string, second: string, advice: string) => {
       // All but `found` have one sentence for a token and a pair: its members come last, and theirs is the advice that holds for all.
       const key = [owner, first, second, all === found ? advice : ''].join('\0');
@@ -1771,6 +1784,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       const depends = [...on.direct, ...on.through];
       const type = typeOf(who);
       const usual = at(who, {});
+      const standsWith = (text: string, m: ModeModifier, context: string, other: ModeModifier, second: string) =>
+        stands(text, who, collection.modeNamed(`${m.name}=${context}`), { ...input(m, context), ...input(other, second) });
       /** Whether the text that stands in one modifier's context is right where a context of another applies too. */
       const right = (text: string, m: ModeModifier, context: string, other: ModeModifier, second: string) => {
         if (references === 'var') {
@@ -1778,7 +1793,18 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           const step = links.find((link) => link.modifier === m.name)?.steps[context];
           if (modifiers.indexOf(m) > modifiers.indexOf(other) && step && 'value' in step && !step.base) return true;
         }
-        return stands(text, who, collection.modeNamed(`${m.name}=${context}`), { ...input(m, context), ...input(other, second) });
+        return standsWith(text, m, context, other, second);
+      };
+      /** Tells of a member that `m` takes from a composite with no property for it, where `other` changes that composite. */
+      const tellHeld = (m: ModeModifier, other: ModeModifier, contexts: string[]) => {
+        // Where neither gives the token itself, the fault is the composite's.
+        if (!on.direct.includes(m.name)) return;
+        const wrong = [...said!.get(m.name)!].some(
+          ([context, text]) =>
+            writtenFrom(who, collection.modeNamed(`${m.name}=${context}`)) !== owner &&
+            contexts.some((second) => !standsWith(text, m, context, other, second)),
+        );
+        if (wrong) tell(held, prop, owner, m.name, other.name, '');
       };
       // Under 'resolve' the chain is refused where a value refers to a token that a modifier changes: see `chains`.
       const refers = () =>
@@ -1825,16 +1851,18 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       }
       if (!said) continue;
       for (const silent of modifiers) {
-        // Under 'var' a block writes the text, which follows what it refers to: only what the modifier itself gives is lost.
-        if (said.has(silent.name) || !(references === 'var' ? on.direct : depends).includes(silent.name)) continue;
+        if (said.has(silent.name) || !depends.includes(silent.name)) continue;
         const back = spelled(silent);
         if (back.some((context) => at(who, input(silent, context)) !== usual)) continue;
         for (const writer of modifiers) {
           if (!said.has(writer.name) || !depends.includes(writer.name)) continue;
           if (getLightDark(writer) && getLightDark(silent)) continue; // taken together already
-          const lost = [...said.get(writer.name)!].some(([context, text]) => back.some((b) => !right(text, writer, context, silent, b)));
-          if (!lost) continue;
-          tell(found, prop, owner, writer.name, silent.name, advice);
+          // Under 'var' a block writes the text, which follows what it refers to: only what the modifier itself gives is lost.
+          const lost =
+            (references === 'resolve' || on.direct.includes(silent.name)) &&
+            [...said.get(writer.name)!].some(([context, text]) => back.some((b) => !right(text, writer, context, silent, b)));
+          if (lost) tell(found, prop, owner, writer.name, silent.name, advice);
+          else if (references === 'var') tellHeld(writer, silent, back);
         }
       }
       if (references !== 'var') continue;
@@ -1845,6 +1873,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
             [...said.get(earlier.name)!.keys()].some((c) => !right(text, later, context, earlier, c)),
           );
           if (wrong) tell(over, prop, owner, earlier.name, later.name, advice);
+          else tellHeld(later, earlier, [...said.get(earlier.name)!.keys()]);
         }
       }
     }
@@ -1866,6 +1895,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         ({ props, first, second, advice }) =>
           `[@toghen/postcss] ${props.join(' and ')} ${props.length > 1 ? 'have' : 'has'} no value in ${first} alone, so no block writes ${props.length > 1 ? 'them' : 'it'} there. Where a context of '${second}' that gives ${props.length > 1 ? 'them' : 'it'} one applies too, another value stays. ${advice}, or declare the combination yourself.`,
       ),
+      held: [...held.values()].map(({ props, first, second }) => {
+        const [them, holds, stays] = props.length > 1 ? ['them', 'values', 'they stay'] : ['it', 'value', 'it stays'];
+        return `[@toghen/postcss] ${words(props)} under '${first}', which takes ${them} from a composite that has no property for ${them}, and '${second}' changes that composite: the block of '${first}' holds the ${holds} without '${second}', and ${stays} where both apply. Write that composite out member by member, with a token for each value that changes, or declare the combination yourself.`;
+      }),
     };
   }
 
