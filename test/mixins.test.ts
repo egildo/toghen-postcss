@@ -417,6 +417,14 @@ describe('a group that gets no mixin because of a key that is no CSS property', 
     );
   });
 
+  it('says nothing where the stylesheet has a mixin of that name written by hand', async () => {
+    const d = doc({}, { chip: { color: { $type: 'color', $value: INK }, 'scale-factor': { $type: 'number', $value: 2 } } });
+    for (const params of ['--chip', '--chip(--n)']) {
+      const out = await toghen(`@toghen mixins; @mixin ${params} { color: red; } .chip { @apply --chip; }`, {}, d);
+      assert.deepEqual(out.warnings, []);
+    }
+  });
+
   it('says nothing of a group that nothing applies, such as a scale with one key that names a property', async () => {
     const d = doc({}, { sp: { $type: 'dimension', 1: { $value: px(4) }, 2: { $value: px(8) }, inset: { $value: px(12) } } });
     assert.deepEqual((await toghen('@toghen mixins; .a { @apply --button; @apply --sp-inset; }', {}, d)).warnings, []);

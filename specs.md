@@ -159,7 +159,7 @@ A family name is written bare only when it is a single CSS identifier or a gener
 - **Which names:** the [reference](./reference.md#how-a-font-family-is-written) lists the reserved words and the generic families.
 - **Escapes:** a backslash, a double quote and a line break inside a quoted name are escaped (`\\`, `\"`, `\a `). The value is a font's name, not CSS text, so a CSS escape written in it by hand is not read as one.
 - **Everywhere a family is spelled:** the `font` shorthand, a `font-family` longhand, a single `toghen()` read of a `fontFamily` token, one name of it read by its index (`font.stack.0`), and a typography member's family. One function spells them. A family written as one string is split first, also with a `var()` in it.
-- **A list that refers to a family written as one string with a reference in it:** lib puts that string in the list as one entry, so the plugin follows the references of the list itself and reads the names apart. An entry that holds a comma and refers to nothing stays one name.
+- **A list that refers to a family written as one string with a reference in it:** lib puts that string in the list as one entry, so the plugin follows the references of the list itself and reads the names apart. An entry of the list written that way itself is read apart too. An entry that holds a comma and refers to nothing stays one name.
 - **Not chosen:** quoting only what is strictly needed (it leaves `Icon Sans` bare and loses the author's quotes), and quoting every non-generic family (`Inter` included), which moves the most output for no gain. Both spellings are valid CSS, so no rendering changes.
 
 ### References kept as `var()`
@@ -572,7 +572,7 @@ Issues from the second real consumer, ruled on 13 October 2026, after the model 
 
 A mixin writes a group's tokens as declarations, so a token keyed `scale` becomes `scale: 0.6`, though a component may want `transform: scale(0.6)` and read the token by hand. A token carries `$extensions["com.toghen"].css.write: false`: the group's mixin does not write it, `@toghen declare` still declares its custom property, and `t(path)` is unchanged. `write: false` also stops a part token with no twin from setting its CSS property directly; a token that re-points a twin's custom property is unchanged.
 
-A group with a key that is no CSS property gets no mixin at all, and the build warns of it only where an `@apply` in the same stylesheet names that group. The keys alone cannot say that a group was meant as a component: a scale of spaces with an entry `inset` has one key that is a property and many that are not.
+A group with a key that is no CSS property gets no mixin at all, and the build warns of it only where an `@apply` in the same stylesheet names that group. The keys alone cannot say that a group was meant as a component: a scale of spaces with an entry `inset` has one key that is a property and many that are not. An `@apply` of a name the stylesheet defines with its own `@mixin` asks for that one, so nothing is said.
 
 *Not chosen:* a subgroup with an invented name (still works, and is how a key that is not a property is kept out, see the guide), and a key that maps to another property, a larger design for one case.
 

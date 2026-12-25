@@ -1156,3 +1156,18 @@ The entries above marked *not released* since the last release are in this versi
 - **With the chain, under `'resolve'`, a text style that has no value by default** and refers to a family that a second modifier changes. It can be wrong and nothing is said.
 - **A false alarm of ruling 37.** A font family with a name in quotes that has no value by default is said to be given back, though its value is right. The message goes through `onUnresolved`, so it stops a build under `'throw'`.
 - **A reference inside one name of a family,** `"{font.brand} Pro"`, under `'var'`: `var(--font-brand) Pro` is no CSS where the brand's name needs quotes.
+
+## The review of the questions of 25 December 2026 (25 December 2026)
+
+**Status:** built, not released.
+
+**Two faults found in the entry above, and repaired:**
+
+- **5a.** The warning was also given where the stylesheet has a mixin of that name written by hand, such as `@mixin --space(--n)` beside a scale `space`. The `@apply` asks for that one, and it works. Now nothing is said there.
+- **17a.** An entry of a list that is itself a string with a reference in it kept the old fault. `["{font.brand}, 3D Font", "serif"]` was written `var(--font-brand), 3D Font, serif` under `'var'`, which CSS does not accept, and `"Brand Sans, 3D Font", serif` under `'resolve'`. Now it is three names under both, with the chain too, and an index counts them. An entry that holds a comma and refers to nothing is still one name.
+
+**Measured:** families made at random (strings, lists, references, text styles), written under both settings of `references` and `typography`, with and without the chain, and read by index. The names expected were worked out from the document without the plugin. 1826 documents, no difference.
+
+**The two noticed faults of a token with no value by default have one cause.** They are the text style that can be wrong with nothing said, and the false alarm on a font family. The first happens without the chain too, under `'resolve'` with `typography: 'font'`. The comparison with the resolver asks for the token's type in the default context only, where it has none, so the value is spelled without its type. Asking in every context cured both in a trial. It is not in this change.
+
+**Noticed, not fixed:** with a modifier written with `light-dark()`, under `'var'`, a token can be wrong and nothing is said. The two sides have one text there, so the token has no pair, and a block of the second modifier wins with another. It was so before this round, and all the tokens in the cases looked at had a value in every context.

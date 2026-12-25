@@ -273,9 +273,14 @@ function familyName(name: string): string {
   return `"${name.replace(/["\\]/g, '\\$&').replace(/[\n\r\f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
 }
 
-/** A font-family value as a comma-joined list of {@link familyName}s. */
+/** The names in an entry of a family list, whose text has its references written out: one, or those of a string with a reference in it. */
+function entryNames(entry: unknown, text: string): string[] {
+  return referencesIn(entry).some((r) => r.interpolated) ? fontFamilyNames(text) : [text];
+}
+
+/** A font-family value as a comma-joined list of {@link familyName}s. An entry may hold several, see {@link entryNames}. */
 function fontFamilyList(family: unknown): string {
-  const names = typeof family === 'string' || Array.isArray(family) ? fontFamilyNames(family) : [family];
+  const names = typeof family === 'string' ? fontFamilyNames(family) : [family].flat(2);
   return names.map((name) => familyName(String(name))).join(', ');
 }
 
@@ -911,7 +916,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
 
   /**
    * The names of a family that resolves to a list. Lib puts what an entry refers to in its place as authored, so a family
-   * written as one string with a reference in it, `"{font.brand}, Inter"`, would be one name there: its names are read apart.
+   * written as one string with a reference in it, `"{font.brand}, Inter"`, would be one name there: its names are read apart,
+   * as are those of an entry written that way itself.
    */
   function familyAt(path: string, mode: string | undefined): string[] {
     const { owner, rest } = ownerOf(path);
@@ -929,9 +935,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     return family.flatMap((entry) => {
       const to = wholeOf(entry);
       if (to !== undefined) return isFamily(lookup(to)) ? familyAt(lookup(to), mode) : [String(valueAt(lookup(to), mode))];
-      return literalText(
-        referencesIn(entry).reduce((text, r) => text.split(r.written).join(valueToCss(valueAt(lookup(r.to), mode))), entry),
-      );
+      const text = referencesIn(entry).reduce((t, r) => t.split(r.written).join(valueToCss(valueAt(lookup(r.to), mode))), entry);
+      return entryNames(entry, literalText(text));
     });
   }
 
@@ -1065,7 +1070,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           text = text.split(ref.written).join(`var(${propertyName(ref.to)})`);
         }
         // An authored doubled brace is the literal brace, as resolution writes it.
-        value = setAt(value, at, literalText(text));
+        const literal = literalText(text);
+        value = setAt(value, at, Array.isArray(names) && at.startsWith(family) ? entryNames(getAt(raw, at), literal) : literal);
       }
     }
     return value;
@@ -2058,6 +2064,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     // scale name a property often enough (`inset`) to tell nothing.
     const asked = new Set<string>();
     atRule.root().walkAtRules('apply', ({ params }) => void asked.add(params.split('(')[0].trim()));
+    // One the stylesheet has a mixin for, written by hand, is that one.
+    atRule.root().walkAtRules('mixin', ({ params }) => void asked.delete(params.split('(')[0].trim()));
     // A group that is no part, whose tokens one level down all have a CSS property for a key: what it writes of its own.
     const ownMemo = new Map<string, ChildProps[] | undefined>();
     const own = (g: string): ChildProps[] | undefined => {
@@ -2501,7 +2509,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           return whole ?? literalText(refs.reduce((text, r) => text.split(r.written).join(inText(r.to)), value));
         }
         return Array.isArray(value)
-          ? value.flatMap(substitute)
+          ? value.flatMap((entry) => {
+              const said = substitute(entry);
+              return type === 'fontFamily' && typeof entry === 'string' && typeof said === 'string' ? entryNames(entry, said) : said;
+            })
           : value && typeof value === 'object'
             ? Object.fromEntries(Object.entries(value).map(([key, member]) => [key, substitute(member)]))
             : value;
