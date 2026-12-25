@@ -1017,10 +1017,10 @@ const toghen = {
   },
 };
 
-await Bun.build({ entrypoints: ['styles/app.css'], outdir: 'dist', target: 'bun', minify: true, plugins: [toghen] });
+await Bun.build({ entrypoints: ['styles/app.css'], outdir: 'dist', minify: true, plugins: [toghen] });
 ```
 
-Run it with `bun bun.build.js`. `target: 'bun'` is there for `light-dark()`. For a browser, which is the default, Bun rewrites each pair as Lightning CSS does, `var(--buncss-light,#fff)var(--buncss-dark,#000)`, with the same faults. So build the stylesheet on its own, apart from the scripts for the browser. Without a `light-dark()` in the CSS, leave `target` out.
+Run it with `bun bun.build.js`. Bun 1.5.0 keeps `light-dark()` as written. Bun 1.4.5 rewrites each pair for a browser, its default target, as Lightning CSS does, `var(--buncss-light,#fff)var(--buncss-dark,#000)`, with the same faults. There, build the stylesheet on its own, apart from the scripts for the browser, and add `target: 'bun'`.
 
 **In Rspack**, `compile` goes in a loader:
 
@@ -1092,7 +1092,7 @@ It is so with `css.transformer: 'lightningcss'` and with the default. With the c
 - **Each file that applies a mixin needs its own `@toghen mixins;`.** Without it the `@apply` stays in the output. `build.js` prints Lightning CSS's `Unknown at rule: @apply`.
 - **There is no source map.**
 
-Measured with Lightning CSS 1.33.0, Bun 1.4.5, Rspack 2.3.7 and Vite 8.4.6.
+Measured with Lightning CSS 1.33.0, Bun 1.4.5 and 1.5.0, Rspack 2.3.7 and Vite 8.4.6.
 
 ## Move a stylesheet off the old directives
 

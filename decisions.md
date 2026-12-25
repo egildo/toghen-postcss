@@ -1248,10 +1248,10 @@ Dark points `card.border` at `line.thick`, and compact changes the colour of `li
 
 **What the build found,** which the plan does not have:
 
-- **Bun and Rspack rewrite `light-dark()` by default,** as Lightning CSS does at old targets. In Rspack the production minimizer does it, so `exclude` goes there. `builtin:lightningcss-loader` does it too when it has old targets, and the recipe does not need that loader: the output is the same without it. Bun 1.4.5 keeps the pair under `target: 'bun'`.
+- **Bun 1.4.5 and Rspack rewrite `light-dark()` by default,** as Lightning CSS does at old targets. In Rspack the production minimizer does it, so `exclude` goes there. `builtin:lightningcss-loader` does it too when it has old targets, and the recipe does not need that loader: the output is the same without it. Bun 1.4.5 keeps the pair only under `target: 'bun'` or `'node'`. Bun 1.5.0 keeps it under every target, so the recipe sets none and the guide names the older version.
 - **The hole in Vite is there under both settings of `css.transformer`,** for a Vite plugin that calls the recipe. The plan named it for `'lightningcss'` only. The two plugins listed under `css.postcss` have no hole.
 - **Rspack needs `"type": "module"` in `package.json`.** It loads the loader with `require()`, which refuses the top-level `await` of `tokens/system.js`. A reader who had not read the plan found it, following the section from an empty folder. The guide now says it.
 
-**Measured** with Lightning CSS 1.33.0, Bun 1.4.5, Rspack 2.3.7 and Vite 8.4.6, with the code of the guide and the released 0.4.2, on a small stylesheet with one import.
+**Measured** with Lightning CSS 1.33.0, Bun 1.4.5 and 1.5.0, Rspack 2.3.7 and Vite 8.4.6, with the code of the guide and the released 0.4.2, on a small stylesheet with one import.
 
 **Not measured:** no browser was opened. Parcel and Turbopack were not run. The test runs the script only, not the code for Bun, Rspack and Vite.
