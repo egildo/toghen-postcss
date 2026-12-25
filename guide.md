@@ -1,20 +1,66 @@
 # @toghen/postcss — User guide
 
-> The plugin writes a design system's tokens into a stylesheet at build time, as custom properties, mixins and cascade layers. Its words are the words of the [glossary](https://codeberg.org/Toghen/lib/src/branch/main/model.md#glossary), and the [component model](https://codeberg.org/Toghen/lib/src/branch/main/model.md) explains them. Start with the [tutorial](./tutorial.md); keep the [reference](./reference.md) open for every option and message.
+> `@toghen/postcss` is Toghen's PostCSS plugin. It writes a design system's tokens into a stylesheet at build time, as custom properties, mixins and cascade layers. Its words are the words of the [glossary](https://codeberg.org/Toghen/lib/src/branch/main/model.md#glossary), and the [component model](https://codeberg.org/Toghen/lib/src/branch/main/model.md) explains them: a component is a group of tokens; a part is a state or a variant of it that changes some of them; a modifier, such as theme, is chosen for a whole page or area. Start with the [tutorial](./tutorial.md); keep the [reference](./reference.md) open for every option and message.
 
-Every example uses the running example, the document `ds` in [the example's folder](https://codeberg.org/Toghen/lib/src/branch/main/example/).
+Every example uses the running example, the document `ds` in [the example's folder](https://codeberg.org/Toghen/lib/src/branch/main/example/). Installed, it is in `node_modules/@toghen/lib/example/`.
+
+## Contents
+
+- **Set up**
+  - [Set up the pipeline](#set-up-the-pipeline)
+- **Declare and read tokens**
+  - [Declare the tokens and their modifiers](#declare-the-tokens-and-their-modifiers)
+  - [Read one token in a rule](#read-one-token-in-a-rule)
+  - [Write a text style](#write-a-text-style)
+- **Components and parts**
+  - [Write the mixins](#write-the-mixins)
+  - [Style a component](#style-a-component)
+  - [Add a part to a component](#add-a-part-to-a-component)
+  - [Give one component its own spelling of a part](#give-one-component-its-own-spelling-of-a-part)
+  - [Key a part on an ancestor's state](#key-a-part-on-an-ancestors-state)
+  - [Style a part that lives on a child](#style-a-part-that-lives-on-a-child)
+  - [Place a declaration between the rest and the parts](#place-a-declaration-between-the-rest-and-the-parts)
+  - [Keep a lookup table out of the parts](#keep-a-lookup-table-out-of-the-parts)
+- **Contexts**
+  - [Use the spellings in your own rules](#use-the-spellings-in-your-own-rules)
+  - [Make a component differ in one context](#make-a-component-differ-in-one-context)
+  - [Letting the app choose the scheme](#letting-the-app-choose-the-scheme)
+- **Options and output**
+  - [Keep tiers as var() links](#keep-tiers-as-var-links)
+  - [Declare tokens by hand](#declare-tokens-by-hand)
+  - [Keep the reasons in the output](#keep-the-reasons-in-the-output)
+  - [Make a token follow two modifiers](#make-a-token-follow-two-modifiers)
+- **Build and migration**
+  - [Theme a system with a map](#theme-a-system-with-a-map)
+  - [When Lightning CSS runs after the plugin](#when-lightning-css-runs-after-the-plugin)
+  - [Move a stylesheet off the old directives](#move-a-stylesheet-off-the-old-directives)
+  - [Fail the build on a missing token](#fail-the-build-on-a-missing-token)
+  - [Troubleshoot](#troubleshoot)
 
 ## Set up the pipeline
 
-Install the plugin, the library and the mixins polyfill, which expands `@apply` in the browsers that do not yet read mixins:
+Install the plugin, `@toghen/lib` and the mixins polyfill, which expands `@apply` in the browsers that do not yet read mixins:
 
 ```sh
 pnpm add -D @toghen/postcss @toghen/lib @csstools/postcss-mixins postcss
 ```
 
-The library is the plugin's peer, not its dependency: the plugin uses your copy, the one you build the system with below. One copy matters. The plugin recognises the library's errors by their class, and does not recognise a second copy's. A message then names the wrong cause, and with `bind: 'chain'` one token that you added to the system by hand makes the whole `@toghen contexts` fail. To use a commit not yet released, install both from their repositories by git URL, `git+https://codeberg.org/Toghen/postcss.git#main` and `git+https://codeberg.org/Toghen/lib.git#main`, as the [library's guide](https://codeberg.org/Toghen/lib/src/branch/main/guide.md#from-the-repository) shows, allowing both builds.
+The packages need Node 24 or later, and are ESM only.
 
-List Toghen first and the polyfill after it, in the same pipeline. Toghen writes the mixins before any plugin starts, so the polyfill finds them; listed after the polyfill, Toghen still writes them, but nothing expands them. The polyfill's `preserve: true` keeps each `@apply` beside what it expands to. A plugin that brings in other files, such as an import plugin, goes before Toghen: a `@toghen mixins` or `@toghen spellings` that arrives after Toghen has written its mixins is reported and left as it is. Add a nesting polyfill after them only for a target without native CSS nesting. Toghen must see the whole sheet before any plugin that parses selectors or flattens nesting.
+`@toghen/lib` is the plugin's peer, not its dependency: the plugin uses your copy, the one you build the system with below. One copy matters. The plugin recognises the errors of `@toghen/lib` by their class, and does not recognise a second copy's. A message can then name the wrong cause, and with `bind: 'chain'` one token that you added to the system by hand makes the whole `@toghen contexts` fail.
+
+The sign of a second copy is the name of an error class in the message of a missing token, `Cannot resolve token "ds.nothing.color": PathNotFoundError: …`. `pnpm why @toghen/lib` lists the copies.
+
+To use a commit not yet released, install both from their repositories by git URL, `git+https://codeberg.org/Toghen/postcss.git#main` and `git+https://codeberg.org/Toghen/lib.git#main`, as the [guide of `@toghen/lib`](https://codeberg.org/Toghen/lib/src/branch/main/guide.md#from-the-repository) shows, allowing both builds.
+
+List the plugins in one pipeline, in this order:
+
+1. **A plugin that brings in other files**, such as an import plugin. A `@toghen mixins` or `@toghen spellings` that arrives after Toghen has written its mixins is reported and left as it is.
+2. **Toghen.** It must see the whole sheet before any plugin that parses selectors or flattens nesting.
+3. **The mixins polyfill.** Toghen writes the mixins before any plugin starts, so the polyfill finds them. Listed after the polyfill, Toghen still writes them, but nothing expands them.
+4. **A nesting polyfill**, only for a target without native CSS nesting.
+
+By default the polyfill removes the mixins and the `@apply` lines. Its option `preserve: true` keeps both beside the expansion, for browsers that read mixins themselves, and the stylesheet is larger.
 
 Build the system from your token files. `load()` merges them in the order given, and names the collection after their folder, here `tokens`:
 
@@ -38,7 +84,7 @@ const { document } = await load('tokens/ds.resolver.json', {
 export const system = new Resolver(document).resolveContextsToDesignSystem();
 ```
 
-The library's guide shows [both forms](https://codeberg.org/Toghen/lib/src/branch/main/guide.md#start-from-token-files).
+The guide of `@toghen/lib` shows [both forms](https://codeberg.org/Toghen/lib/src/branch/main/guide.md#start-from-token-files).
 
 Put both plugins in the PostCSS configuration:
 
@@ -49,7 +95,7 @@ import toghenPlugin from '@toghen/postcss';
 import { system } from './tokens/system.js';
 
 export default {
-  plugins: [toghenPlugin({ system }), postcssMixins({ preserve: true })],
+  plugins: [toghenPlugin({ system }), postcssMixins()],
 };
 ```
 
@@ -60,7 +106,7 @@ import postcss from 'postcss';
 import postcssMixins from '@csstools/postcss-mixins';
 import toghenPlugin from '@toghen/postcss';
 
-const result = await postcss([toghenPlugin({ system }), postcssMixins({ preserve: true })])
+const result = await postcss([toghenPlugin({ system }), postcssMixins()])
   .process(css, { from: 'styles/input.css' });
 ```
 
@@ -121,6 +167,106 @@ The default context gets no block when the document gives it no selector, becaus
 
 It is off by default. A registered property always has an initial value, so a `var()` fallback never applies to it. Chain links and flags are never registered, and neither are font families, shadows, typography tokens or `rem` and `em` dimensions.
 
+## Read one token in a rule
+
+`t()` is the short form of `toghen()`, and the [reference](./reference.md) gives both. A read is written as the token's custom property, with the default's value as fallback:
+
+```css
+.label {
+    color: t(text.default);
+    background-color: t(surface.raised as value);
+    border-color: t(surface.accent, theme=dark);
+    font-size: t(type.label.fontSize);
+}
+```
+
+```css
+.label {
+    color: var(--text-default, #1a1a1a);
+    background-color: #ffffff;
+    border-color: #5c9bff;
+    font-size: var(--type-label-font-size, 0.875rem);
+}
+```
+
+| Form | Written as |
+|---|---|
+| `t(text.default)` | `var(--text-default, #1a1a1a)`: the property, with the default's value |
+| `t(surface.raised as value)` | the literal, `#ffffff` |
+| `t(surface.accent, theme=dark)` | the literal of that context |
+| `t(type.label.fontSize)` | a member of a composite, as the `var()` of its own property |
+
+To read a value in two contexts at once, `t(space.sm, theme=dark density=compact)`, name the combination when you build the system: `resolveContextsToDesignSystem([{ theme: 'dark', density: 'compact' }])`.
+
+The fallback is the token's value as the [`references`](./reference.md#references) option writes it: the literal by default, and under `references: 'var'` the `var()` of the token it refers to, so `t(hue.soft.bg)` is `var(--hue-soft-bg, var(--palette-orange-100))`. A read of a group that `@toghen contexts` does not declare then still follows the palette and its theme.
+
+A token that a part changes is read through a local property of the component first, as [Style a component](#style-a-component) explains: `t(button.backgroundColor)` is `var(--_button-background-color, var(--button-background-color, #ffffff))`, so a rule you write inside the component follows its parts.
+
+A part gives a border whole, so only a read of the whole border follows it. With a border in `button` and a thicker one in `button.hover`, `t(button.border.width)` stays at the width at rest, and the build warns. Read `t(button.border)`, or give the width a token of its own, `borderWidth`, in the group and in the part. If you want the width at rest, write `t(button.border.width as value)`.
+
+In `@property` and `@font-face`, `t()` writes the value, since CSS allows no `var()` there.
+
+## Write a text style
+
+A typography token is one mixin. Under the default option, `block`, the mixin holds longhands. Under `typography: 'font'`, it holds the shorthand. With `@toghen mixins;`, described [next](#write-the-mixins), at the top of the stylesheet, a rule that applies the token gets these:
+
+```css
+.label {
+    @apply --type-label;
+}
+```
+
+```css
+@mixin --type-label {
+    font-family: var(--type-label-font-family, Inter, "Helvetica Neue", sans-serif);
+    font-size: var(--type-label-font-size, 0.875rem);
+    font-weight: var(--type-label-font-weight, 500);
+    line-height: var(--type-label-line-height, 1.25)
+}
+```
+
+```css
+.label {
+    font-family: var(--type-label-font-family, Inter, "Helvetica Neue", sans-serif);
+    font-size: var(--type-label-font-size, 0.875rem);
+    font-weight: var(--type-label-font-weight, 500);
+    line-height: var(--type-label-line-height, 1.25)
+}
+```
+
+With `typography: 'font'`, the token is one custom property, `--type-label`, and the mixin writes the shorthand:
+
+```css
+@mixin --type-label {
+    font: var(--type-label, 500 0.875rem/1.25 Inter, "Helvetica Neue", sans-serif)
+}
+```
+
+```css
+.label {
+    font: var(--type-label, 500 0.875rem/1.25 Inter, "Helvetica Neue", sans-serif)
+}
+```
+
+A group with a typography key, such as `button.font`, writes the same choice. The longhands under `block`:
+
+```css
+    font-family: var(--button-font-font-family, Inter, "Helvetica Neue", sans-serif);
+    font-size: var(--button-font-font-size, 0.875rem);
+    font-weight: var(--button-font-font-weight, 500);
+    line-height: var(--button-font-line-height, 1.25);
+```
+
+The shorthand under `font`:
+
+```css
+    font: var(--button-font, 500 0.875rem/1.25 Inter, "Helvetica Neue", sans-serif);
+```
+
+The shorthand cannot carry some members, such as letter spacing. Those are written beside it.
+
+A text style is one whole value. If `button.font` has a letter spacing and `button.hover.font` has none, the letter spacing goes back to `normal` on hover, and the same holds for a style that a context gives. To keep the spacing, state it in the second style too. The [reference](./reference.md#a-text-style-is-one-whole-value) has the rule for each member.
+
 ## Write the mixins
 
 Write `@toghen mixins;` at the top of the stylesheet, outside every rule and layer. A mixin has no place in the cascade, and the polyfill ignores one in a layer, so the directive is refused inside either.
@@ -129,7 +275,7 @@ Write `@toghen mixins;` at the top of the stylesheet, outside every rule and lay
 @toghen mixins;
 ```
 
-It writes one mixin per group, named by its path, such as `--button-icon` for `button.icon`. It also writes a mixin for each part, for each typography token, and a `--when-` mixin for each context with a selector:
+It writes one mixin for each group whose own tokens are all named as CSS properties, such as `backgroundColor`. The mixin is named by the group's path, such as `--button-icon` for `button.icon`. It also writes a mixin for each part, for each typography token, and a `--when-` mixin for each context with a selector:
 
 ```css
 @mixin --button-icon {
@@ -147,6 +293,13 @@ The `@contents` line is where a block given to `@apply` lands; see [Place a decl
     }
 }
 ```
+
+**Name a component's tokens as CSS properties.** One key that is no property, such as `size` in `button.icon`, leaves the whole group without a mixin. The build does not say so, and an `@apply --button-icon;` stays in the output. What to do depends on the key:
+
+- **A key that is no property** goes in a subgroup, such as `button.icon.box.size`, which you read with `t(button.icon.box.size)`.
+- **A key that is a property, used for something else**, such as a `scale` that you read inside a `transform`, stays where it is and gets `"$extensions": { "com.toghen": { "css": { "write": false } } }`. The mixin leaves the token out, and `t()` still reads it. See [`css.write`](./reference.md#csswrite).
+
+In a part, a key that is no property is left out alone, also with no message, unless the group has a token of that name at rest.
 
 ## Style a component
 
@@ -216,7 +369,7 @@ This is the expanded sheet, without the `@apply` lines. Each token that a part c
 - A child group still receives its component's part by inheritance. A token such as `button.pressed.icon.color` reaches the icon inside a pressed button, because the reset of a token sits in the component whose parts change it, here the button.
 - A token no part changes is read as before, `var(--button-padding-block, 8px)`.
 
-With `preserve: true` the `@apply` lines stay beside the expansion. A child is a group of its own, so `.button-icon` applies `--button-icon`. The [tutorial](./tutorial.md) builds this page in a browser.
+With `preserve: true` the `@apply` lines would stay beside the expansion. A child is a group of its own, so `.button-icon` applies `--button-icon`. The [tutorial](./tutorial.md) builds this page in a browser.
 
 ## Add a part to a component
 
@@ -293,9 +446,15 @@ A group can have parts and no rest of its own, when its rest comes from elsewher
 
 Each part sets its own property, so the recipe's value shows until a part applies. Apply `--chip` after the recipe.
 
-A text style in a part is taken member by member. `hover.font` may hold a letter spacing that `font` at rest lacks, and the part sets it. A member that the part's style leaves out has its CSS initial value again; to keep the value at rest, state it in the part. The [reference](./reference.md#toghen-mixins) has the rule for each member.
+A text style in a part may hold a member that the style at rest lacks, such as a letter spacing in `hover.font`, and the part sets it. A member that it leaves out does not stay as it is at rest: see [Write a text style](#write-a-text-style).
 
-When two parts match at once, the token with more parts wins. On a tie, the one whose latest differing axis comes later in the vocabulary wins: the axes as declared, then the values of each axis as declared. This is the core's answer, [`applies()`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#appliescomponent-selection-mode-recordstring-string), and the mixin writes it into the order of its rules: rules with more parts come after rules with fewer, then in the tie order. Each rule puts its spelling inside `:where()`, so every part rule weighs the same as the rule that applies the mixin, and a spelling's weight never decides which part wins: not a `:hover` against an at-rule or a `:where()` later in the vocabulary, and not an id against a chain of lighter spellings. Two values of one axis can match at once in a browser, as `:hover` and `:active` do; the core is never asked that, and the value declared later wins. The key order in your document is not read. Declare the `variant` axis first and the state axes after. Nest a value's own state inside the value, so the value keeps its look under a state. The example does this for `selected`, which is a value of the selection axis: `button.selected.hover`, whose rule comes after every rule of one part.
+When two parts match at once, the token with more parts wins. On a tie, the one whose latest differing axis comes later in the vocabulary wins. So, when you write a vocabulary:
+
+- **Declare the `variant` axis first and the state axes after.** A state then wins over a variant.
+- **Order the values of one axis.** Two of them can match at once in a browser, as `:hover` and `:active` do, and the value declared later wins.
+- **Nest a value's own state inside the value**, so the value keeps its look under a state. The example does this for `selected`, a value of the `selection` axis: the rule of `button.selected.hover` comes after every rule of one part.
+
+Nothing else decides: not the weight of a spelling, such as an id against a `:hover`, and not the key order in your document. The [reference](./reference.md#part-spellings) says how the order of the mixin's rules carries this.
 
 ## Give one component its own spelling of a part
 
@@ -478,7 +637,7 @@ pnpm add -D postcss-custom-media postcss-custom-selectors
 ```
 
 ```javascript
-plugins: [toghenPlugin({ system }), postcssMixins({ preserve: true }), postcssCustomMedia(), postcssCustomSelectors()]
+plugins: [toghenPlugin({ system }), postcssMixins(), postcssCustomMedia(), postcssCustomSelectors()]
 ```
 
 The mixins keep the literal spellings, so a stylesheet that does not write `@toghen spellings` needs neither polyfill.
@@ -523,139 +682,9 @@ A theme spelled as a media query lets only the operating system choose. For two 
 :root { --color-bg: light-dark(#ffffff, #000000) }
 ```
 
-`light-dark()` follows the used `color-scheme`, which the app sets on any element. `:root { color-scheme: light dark; }` follows the system; `color-scheme: light` or `color-scheme: dark` on any element chooses for that element and its descendants. The plugin writes no `color-scheme`, and without one the light side shows. Only colours can be paired, and no mixin or spelling is written for the modifier (a comment says so). One `color-scheme` moves every modifier spelled this way, so a colour that two of them change is paired from both light and both dark. A media-query spelling remains the choice for browsers older than 2024, which do not know `light-dark()`.
+`light-dark()` follows the used `color-scheme`, which the app sets on any element. `:root { color-scheme: light dark; }` follows the system; `color-scheme: light` or `color-scheme: dark` on any element chooses for that element and its descendants. The plugin writes no `color-scheme`, and without one the light side shows.
 
-## When Lightning CSS runs after the plugin
-
-Lightning CSS often runs after PostCSS without being asked for. Vite 8 minifies a production build's CSS with it by default, and Parcel, Turbopack and Tailwind's optimise step run it too. It keeps what the plugin writes, except the `light-dark()` pairs and the comments. It must never see a stylesheet before the plugin does.
-
-**List the plugin before anything that runs Lightning CSS**, a PostCSS plugin such as Tailwind's included. Lightning CSS reads a number after a dot as a number, so it prints `t(palette.orange.100)` as `t(palette.orange.1)` and `t(elevation.raised.0.color)` as `t(elevation.raised0.color)`. The plugin then reports a token that is not found, or reads another token that has the new path. Vite's `css.transformer: 'lightningcss'` runs no PostCSS at all, so keep its default, `'postcss'`.
-
-**Exclude the lowering of `light-dark()`.** Vite 8's default targets (`baseline-widely-available`: Chrome 111, Firefox 114, Safari 16.4) are older than `light-dark()`, and at such targets Lightning CSS rewrites each pair:
-
-```css
-:root{--color-bg:var(--lightningcss-light,#fff)var(--lightningcss-dark,#000)}
-```
-
-It declares the two flags only beside a `color-scheme` in the stylesheet it processes, and the plugin writes none. Measured in Chromium and WebKit (claim 9 in the [measurements](./measurements/RESULTS.md)):
-
-- With no `color-scheme` in that stylesheet, the property is two colours side by side, invalid wherever it is read. A background is transparent and a text colour is inherited, even where the app sets `color-scheme` in another stylesheet.
-- With one, the pair is decided where the token is declared, the root. A subtree that sets its own `color-scheme` keeps the root's side.
-
-Exclude the feature, and the pairs reach the browser as the plugin wrote them:
-
-```javascript
-// vite.config.js
-import { Features } from 'lightningcss';
-
-export default {
-  css: { lightningcss: { exclude: Features.LightDark } },
-};
-```
-
-Vite hands `css.lightningcss` to its minifier as well. `lightningcss` is Vite's own dependency, so add it to your dev dependencies to import `Features`. A direct `transform()` call takes the same `exclude`. Excluded, `light-dark()` works only in the browsers that know it. For older ones, spell the modifier as a media query.
-
-**Use Lightning CSS 1.33.0 or later where an `@apply` reaches it.** The polyfill's `preserve: true` keeps each `@apply` beside its expansion. Lightning CSS 1.32.0 moved an `@apply` out of its rule when it flattened nesting, and 1.33.0 keeps it in place. Vite 8.3.8 depends on `lightningcss` ^1.33.0. The mixins themselves are expanded by then, since the polyfill runs in PostCSS first.
-
-**Comments are dropped**, minified or not, so the descriptions that `descriptions: 'comment'` writes do not reach the built stylesheet.
-
-Every custom property, a chain's empty flags (`--scheme--dark: ;`) and the layer order survive. Lightning CSS folds a layer order statement into the blocks that follow it, and the cascade order stays the same. `test/lightningcss.test.ts` runs every output of this guide through Lightning CSS 1.33.0 and checks this.
-
-## Read one token in a rule
-
-`t()` is the short form of `toghen()`, and the [reference](./reference.md) gives both. A read is written as the token's custom property, with the default's value as fallback:
-
-```css
-.label {
-    color: t(text.default);
-    background-color: t(surface.raised as value);
-    border-color: t(surface.accent, theme=dark);
-    font-size: t(type.label.fontSize);
-}
-```
-
-```css
-.label {
-    color: var(--text-default, #1a1a1a);
-    background-color: #ffffff;
-    border-color: #5c9bff;
-    font-size: var(--type-label-font-size, 0.875rem);
-}
-```
-
-| Form | Written as |
-|---|---|
-| `t(text.default)` | `var(--text-default, #1a1a1a)`: the property, with the default's value |
-| `t(surface.raised as value)` | the literal, `#ffffff` |
-| `t(surface.accent, theme=dark)` | the literal of that context |
-| `t(type.label.fontSize)` | a member of a composite, as the `var()` of its own property |
-
-The fallback is the token's value as the [`references`](./reference.md#references) option writes it: the literal by default, and under `references: 'var'` the `var()` of the token it refers to, so `t(hue.soft.bg)` is `var(--hue-soft-bg, var(--palette-orange-100))`. A read of a group that `@toghen contexts` does not declare then still follows the palette and its theme. A token that a part changes is read through the component's local property first, as in its mixin: `t(button.backgroundColor)` is `var(--_button-background-color, var(--button-background-color, #ffffff))`, so a rule you write inside the component follows its parts.
-
-A part gives a border whole, so only a read of the whole border follows it. With a border in `button` and a thicker one in `button.hover`, `t(button.border.width)` stays at the width at rest, and the build warns. Read `t(button.border)`, or give the width a token of its own, `borderWidth`, in the group and in the part. If you want the width at rest, write `t(button.border.width as value)`.
-
-In `@property` and `@font-face`, `t()` writes the value, since CSS allows no `var()` there.
-
-## Write a text style
-
-A typography token is one mixin. Under the default option, `block`, the mixin holds longhands. Under `typography: 'font'`, it holds the shorthand. With `@toghen mixins;` above it, a rule that applies the token gets these:
-
-```css
-.label {
-    @apply --type-label;
-}
-```
-
-```css
-@mixin --type-label {
-    font-family: var(--type-label-font-family, Inter, "Helvetica Neue", sans-serif);
-    font-size: var(--type-label-font-size, 0.875rem);
-    font-weight: var(--type-label-font-weight, 500);
-    line-height: var(--type-label-line-height, 1.25)
-}
-```
-
-```css
-.label {
-    font-family: var(--type-label-font-family, Inter, "Helvetica Neue", sans-serif);
-    font-size: var(--type-label-font-size, 0.875rem);
-    font-weight: var(--type-label-font-weight, 500);
-    line-height: var(--type-label-line-height, 1.25)
-}
-```
-
-With `typography: 'font'`, the token is one custom property, `--type-label`, and the mixin writes the shorthand:
-
-```css
-@mixin --type-label {
-    font: var(--type-label, 500 0.875rem/1.25 Inter, "Helvetica Neue", sans-serif)
-}
-```
-
-```css
-.label {
-    font: var(--type-label, 500 0.875rem/1.25 Inter, "Helvetica Neue", sans-serif)
-}
-```
-
-A group with a typography key, such as `button.font`, writes the same choice. The longhands under `block`:
-
-```css
-    font-family: var(--button-font-font-family, Inter, "Helvetica Neue", sans-serif);
-    font-size: var(--button-font-font-size, 0.875rem);
-    font-weight: var(--button-font-font-weight, 500);
-    line-height: var(--button-font-line-height, 1.25);
-```
-
-The shorthand under `font`:
-
-```css
-    font: var(--button-font, 500 0.875rem/1.25 Inter, "Helvetica Neue", sans-serif);
-```
-
-The shorthand cannot carry some members, such as letter spacing. Those are written beside it.
-
-A text style is one whole value. If `button.font` has a letter spacing and `button.hover.font` has none, the letter spacing goes back to `normal` on hover, and the same holds for a style that a context gives. To keep the spacing, state it in the second style too.
+Only colours can be paired, and no mixin or spelling is written for the modifier (a comment says so). One `color-scheme` moves every modifier spelled this way, so a colour that two of them change is paired from both light and both dark. A media-query spelling remains the choice for browsers older than 2024, which do not know `light-dark()`.
 
 ## Keep tiers as var() links
 
@@ -754,8 +783,10 @@ A token can change under two modifiers. In the striped example, `surface.stripe`
 ```
 
 ```text
---surface-stripe changes under 'theme' and 'density'. Written as resolved values, the later block wins where both apply, which is right only if its value does not depend on both. Use references: 'var', or declare the combination yourself.
+[@toghen/postcss] --surface-stripe changes under 'theme' and 'density'. Written as resolved values, the later block wins where both apply, which is right only if its value does not depend on both. Use references: 'var', or declare the combination yourself.
 ```
+
+Here the contexts hold plain values and no references, so `references: 'var'` only gives another warning, shown below. The way out is the chain.
 
 With `bind: 'chain'`, the token's property is composed from one link property per modifier. It needs a system built from a resolver document, as `resolveContextsToDesignSystem()` gives:
 
@@ -803,7 +834,7 @@ With `bind: 'chain'`, the token's property is composed from one link property pe
 Only a token's own property is chained. A text style, or the property of a member such as `--card-border-color`, is not. Where two modifiers change one of these, one block wins whole, and the build warns:
 
 ```text
-Cannot chain "ds.card.border" (color): only a token's own property is chained, not a text style or a member of a composite. Modifiers: theme, density. Each block writes it whole, bound early: where two of them apply, one wins whole.
+[@toghen/postcss] Cannot chain "ds.card.border" (color): only a token's own property is chained, not a text style or a member of a composite. Modifiers: theme, density. Each block writes it whole, bound early: where two of them apply, one wins whole.
 ```
 
 Under `references: 'resolve'`, where the blocks of both write the property, the message is the one at the start of this section.
@@ -813,7 +844,7 @@ Give each member that changes a token of its own, and refer to it under `referen
 Without the option, the build also says when one modifier changes a token and a second gives it back as it is by default. The block of the second leaves such a token out, so where both apply the value of the first stays:
 
 ```text
---surface-stripe changes under 'theme', and 'density' gives it back as by default, so the block of 'density' leaves it out: where both apply, the value of 'theme' stays. Use bind: 'chain', or declare the combination yourself.
+[@toghen/postcss] --surface-stripe changes under 'theme', and 'density' gives it back as by default, so the block of 'density' leaves it out: where both apply, the value of 'theme' stays. Use bind: 'chain', or declare the combination yourself.
 ```
 
 This one stops the build under `onUnresolved: 'throw'`.
@@ -821,13 +852,13 @@ This one stops the build under `onUnresolved: 'throw'`.
 Two more are only warnings. Under `references: 'var'`, both modifiers can write a value of their own, and the later block, also that of its default context, takes the earlier one's away:
 
 ```text
---surface-stripe changes under 'theme' and 'density', and the later block wins where both apply, with a value that is not the one of the two together. Use bind: 'chain', or declare the combination yourself.
+[@toghen/postcss] --surface-stripe changes under 'theme' and 'density', and the later block wins where both apply, with a value that is not the one of the two together. Use bind: 'chain', or declare the combination yourself.
 ```
 
 And a token can change only where two modifiers both apply. For example, compact points it at a token of the same value, and dark changes that one:
 
 ```text
---surface-stripe changes where 'theme' and 'density' both apply, and under neither alone, so the blocks of both leave it out: where both apply, the value without the two stays. Use bind: 'chain', or declare the combination yourself.
+[@toghen/postcss] --surface-stripe changes where 'theme' and 'density' both apply, and under neither alone, so the blocks of both leave it out: where both apply, the value without the two stays. Use bind: 'chain', or declare the combination yourself.
 ```
 
 ## Theme a system with a map
@@ -856,41 +887,71 @@ await stylesheet('dist/app.warm.css', JSON.parse(await read('tokens/warm.overrid
 
 A bundler does the same with two entry points, each with its own PostCSS configuration and its own system.
 
-What changes is the values. The warm file has another `surface.accent`, `#e6661a` for `#1a66e6`. Its custom property moves in the defaults and in the light theme. So does every token that refers to it, such as `--button-primary-background-color`, and so does every fallback that reads one of those tokens in a mixin. What does not change is the shape: every rule, every mixin, every selector and every property name is the same in both stylesheets. A component written against one theme works against the other. The dark theme still applies on top, from its own file, which the map leaves alone. The library's guide explains [the map](https://codeberg.org/Toghen/lib/src/branch/main/guide.md#theme-a-system-with-a-map).
+What changes is the values. The warm file has another `surface.accent`, `#e6661a` for `#1a66e6`. Its custom property moves in the defaults and in the light theme. So does every token that refers to it, such as `--button-primary-background-color`, and so does every fallback that reads one of those tokens in a mixin.
+
+What does not change is the shape: every rule, every mixin, every selector and every property name is the same in both stylesheets. A component written against one theme works against the other. The dark theme still applies on top, from its own file, which the map leaves alone. The guide of `@toghen/lib` explains [the map](https://codeberg.org/Toghen/lib/src/branch/main/guide.md#theme-a-system-with-a-map).
+
+## When Lightning CSS runs after the plugin
+
+Lightning CSS often runs after PostCSS without being asked for. Vite 8 minifies a production build's CSS with it by default, and Parcel, Turbopack and Tailwind's optimise step run it too. It keeps what the plugin writes, except the `light-dark()` pairs and the comments. It must never see a stylesheet before the plugin does.
+
+**List the plugin before anything that runs Lightning CSS**, a PostCSS plugin such as Tailwind's included. Lightning CSS reads a number after a dot as a number, so it prints `t(palette.orange.100)` as `t(palette.orange.1)` and `t(elevation.raised.0.color)` as `t(elevation.raised0.color)`. The plugin then reports a token that is not found, or reads another token that has the new path. Vite's `css.transformer: 'lightningcss'` runs no PostCSS at all, so keep its default, `'postcss'`.
+
+**Exclude the lowering of `light-dark()`.** Vite 8's default targets (`baseline-widely-available`: Chrome 111, Firefox 114, Safari 16.4) are older than `light-dark()`, and at such targets Lightning CSS rewrites each pair:
+
+```css
+:root{--color-bg:var(--lightningcss-light,#fff)var(--lightningcss-dark,#000)}
+```
+
+It declares the two flags only beside a `color-scheme` in the stylesheet it processes, and the plugin writes none. Measured in Chromium and WebKit (claim 9 in the [measurements](./measurements/RESULTS.md)):
+
+- With no `color-scheme` in that stylesheet, the property is two colours side by side, invalid wherever it is read. A background is transparent and a text colour is inherited, even where the app sets `color-scheme` in another stylesheet.
+- With one, the pair is decided where the token is declared, the root. A subtree that sets its own `color-scheme` keeps the root's side.
+
+Exclude the feature, and the pairs reach the browser as the plugin wrote them:
+
+```javascript
+// vite.config.js
+import { Features } from 'lightningcss';
+
+export default {
+  css: { lightningcss: { exclude: Features.LightDark } },
+};
+```
+
+Vite hands `css.lightningcss` to its minifier as well. `lightningcss` is Vite's own dependency, so add it to your dev dependencies to import `Features`. A direct `transform()` call takes the same `exclude`. Excluded, `light-dark()` works only in the browsers that know it. For older ones, spell the modifier as a media query.
+
+**Use Lightning CSS 1.33.0 or later where an `@apply` reaches it.** The polyfill's `preserve: true` keeps each `@apply` beside its expansion. Lightning CSS 1.32.0 moved an `@apply` out of its rule when it flattened nesting, and 1.33.0 keeps it in place. Vite 8.3.8 depends on `lightningcss` ^1.33.0. The mixins themselves are expanded by then, since the polyfill runs in PostCSS first.
+
+**Comments are dropped**, minified or not, so the descriptions that `descriptions: 'comment'` writes do not reach the built stylesheet.
+
+Every custom property, a chain's empty flags (`--scheme--dark: ;`) and the layer order survive. Lightning CSS folds a layer order statement into the blocks that follow it, and the cascade order stays the same. `test/lightningcss.test.ts` runs the running example's outputs, a chain's flags and a `light-dark()` pair through Lightning CSS 1.33.0 and checks this.
 
 ## Move a stylesheet off the old directives
 
-The plugin does not read the forms in this table. Each one stays in the output as it was written, and the message in the last column says what to write instead. The flag in the last row is not read, so it gives no message. This table is the only place these forms appear in this guide.
+The plugin does not read the forms in this table. A form in a stylesheet stays in the output as it was written, and the build reports it. The messages are in the reference, under [Retired forms](./reference.md#retired-forms) and [Messages](./reference.md#messages).
 
-| Old form | New form | Message it now gets |
-|---|---|---|
-| `:toghen(theme=dark)` in a selector | `@apply --when-theme-dark { … }` with `@toghen mixins;`, see [Make a component differ in one context](#make-a-component-differ-in-one-context) | `Cannot use ".a:toghen(theme=dark)": the :toghen() and :t() selectors are retired: write the rule for a context with @apply --when-<modifier>-<context> { … } (with @toghen mixins), or select the context's own spelling. The rule is left as written.` |
-| `:t(theme=dark)` in a selector | the same | `Cannot use ".a:t(theme=dark)": the :toghen() and :t() selectors are retired: write the rule for a context with @apply --when-<modifier>-<context> { … } (with @toghen mixins), or select the context's own spelling. The rule is left as written.` |
-| `@toghen base button;` | the full path, `t(button.color)` | `Cannot use "@toghen base button": it is retired: write the path in full; the collection segment is optional when the system has one collection.` |
-| `t(.button.color)`, a relative path after a base | the full path, `t(button.color)` | `Cannot resolve token ".button.color": Token '.button.color' not found in collection 'ds' for mode 'light/regular'.` |
-| `@toghen mode theme=dark;` | `t(path, theme=dark)` on each read that needs one value | `Cannot use "@toghen mode theme=dark": it is retired: read a value in a context with t(path, mode); t(path) lets the cascade choose.` |
-| `@toghen states via ':has(> input{state})';` | your own selector, with `@apply` of the part's mixin, see [Style a part that lives on a child](#style-a-part-that-lives-on-a-child) | `Cannot use "@toghen states via ':has(> input{state})'": it is retired: a part is nested in the mixin of its group, placed by the spelling of its vocabulary; place a wrapper's state in your own selector and @apply the part's mixin.` |
-| `@toghen layer;` | nothing: a part sits in the rule of its group, in that rule's layer | `Cannot use "@toghen layer": it is retired: a part is nested in the rule that applies its group, in that rule's layer; there is no state layer.` |
-| `@toghen layer states;` | nothing: the same | `Cannot use "@toghen layer states": it is retired: a part is nested in the rule that applies its group, in that rule's layer; there is no state layer.` |
-| `@toghen ds.button;` in a rule | `@apply --button;` | `Cannot use "@toghen ds.button": it is retired: use @apply --button; with @toghen mixins.` |
-| `@t text.default, theme=dark;` in a rule | `t(text.default, theme=dark)` for one value | `Cannot use "@t text.default, theme=dark": it is retired: use t(text.default, theme=dark) in a declaration.` |
-| `t(surface.raised as var)` | `t(surface.raised)`, which already writes the `var()` | `Cannot read "surface.raised": "as var" is retired or unknown: t(path) already writes var(--name, literal); there is no form to ask for it.` |
-| `t(button as longhands)` | `@apply --button;`, or the declarations written with `t()` | `Cannot read "button": "as longhands" is retired or unknown: write the declarations yourself with t(), or apply the group with @apply and @toghen mixins; the composites and typography options say how declare and contexts write a composite.` |
-| `t(button as shorthand)` | the same | `Cannot read "button": "as shorthand" is retired or unknown: write the declarations yourself with t(), or apply the group with @apply and @toghen mixins; the composites and typography options say how declare and contexts write a composite.` |
-| `t(surface.raised as rem)` | `t(surface.raised as value)`, the only form | `Cannot read "surface.raised": "as rem" is retired or unknown: the only form is value.` |
-| `t(surface.raised as)` | `t(surface.raised as value)` | `Cannot read "surface.raised": as takes a form: the only form is value.` |
-| `@toghen contexts ds as value;` | `@toghen contexts ds;`, with no form | `Cannot read "ds": contexts, mixins, spellings and declare take no form; the composites option says how a composite is declared.` |
-| `@toghen declare ds.space as value;` | `@toghen declare ds.space;`, with no form | `Cannot read "ds.space": contexts, mixins, spellings and declare take no form; the composites option says how a composite is declared.` |
-| `@layer tokens { @toghen mixins; }` | `@toghen mixins;` at the top, outside every layer | `Cannot write the mixins of "ds" inside a layer: a mixin has no cascade position of its own, and the mixins polyfill ignores one in a layer. Put @toghen mixins at the top of the stylesheet, outside any rule or layer.` |
-| `.a { @toghen mixins; }` | the same | `Cannot write the mixins of "ds" inside a rule: a mixin is defined at the top of a stylesheet, and a rule cannot hold a definition. Put @toghen mixins at the top of the stylesheet, outside any rule or layer.` |
-| `@toghen mixins ds.button;` | `@toghen mixins;`, which takes no argument when there is one token collection | `Cannot write the mixins of "ds.button": the argument is a collection, and may be left out when the system has one.` |
-| The option `tokenLayer` | nothing: `t(path)` writes a `var()` in every layer | `The option "tokenLayer" is retired and ignored: nothing replaces it. t(path) writes var(--name, literal) everywhere, in any layer.` |
-| The option `stateLayer` | nothing: a part sits in its group's rule and layer | `The option "stateLayer" is retired and ignored: nothing replaces it. A part is nested in the rule that applies its component, in that rule's layer.` |
-| `"inherits": false` on an element-state modifier | a state in the vocabulary, see [Add a part to a component](#add-a-part-to-a-component) | No message: the flag is not read |
+| Old form | New form |
+|---|---|
+| `:toghen(theme=dark)` or `:t(theme=dark)` in a selector | `@apply --when-theme-dark { … }` with `@toghen mixins;`, see [Make a component differ in one context](#make-a-component-differ-in-one-context) |
+| `@toghen base button;` | the full path, `t(button.color)` |
+| `t(.button.color)`, a relative path after a base | the full path, `t(button.color)` |
+| `@toghen mode theme=dark;` | `t(path, theme=dark)` on each read that needs one value |
+| `@toghen states via ':has(> input{state})';` | your own selector, with `@apply` of the part's mixin, see [Style a part that lives on a child](#style-a-part-that-lives-on-a-child) |
+| `@toghen layer;` or `@toghen layer states;` | nothing: a part sits in the rule of its group, in that rule's layer |
+| `@toghen ds.button;` in a rule | `@apply --button;` |
+| `@t text.default, theme=dark;` in a rule | `t(text.default, theme=dark)` for one value |
+| `t(surface.raised as var)` | `t(surface.raised)`, which already writes the `var()` |
+| `t(button as longhands)` or `t(button as shorthand)` | `@apply --button;`, or the declarations written with `t()` |
+| `t(surface.raised as rem)` or `t(surface.raised as)` | `t(surface.raised as value)`, the only form |
+| `@toghen contexts ds as value;` or `@toghen declare ds.space as value;` | `@toghen contexts ds;` or `@toghen declare ds.space;`, with no form |
+| The option `tokenLayer` | nothing: `t(path)` writes a `var()` in every layer |
+| The option `stateLayer` | nothing: a part sits in its group's rule and layer |
+| `"inherits": false` on an element-state modifier | a state in the vocabulary, see [Add a part to a component](#add-a-part-to-a-component). No message: the flag is not read |
 
 ## Fail the build on a missing token
 
-A token that cannot be resolved is reported, and its `t()` stays in the output. A browser ignores that text. With `onUnresolved: 'throw'` the build stops instead, and CI should use it:
+A token that cannot be resolved is reported, and its `t()` stays in the output. In an ordinary declaration a browser drops that text. In a custom property it keeps it, and then every declaration that reads the property is invalid and its fallback is not used. With `onUnresolved: 'throw'` the build stops instead, and CI should use it:
 
 ```javascript
 toghenPlugin({ system, onUnresolved: 'throw' })
@@ -899,19 +960,21 @@ toghenPlugin({ system, onUnresolved: 'throw' })
 With the default, `warn`, the build prints this message:
 
 ```text
-Cannot resolve token "ds.nothing.color": Token 'nothing.color' not found in collection 'ds' for mode 'light/regular'.
+[@toghen/postcss] Cannot resolve token "ds.nothing.color": Token 'nothing.color' not found in collection 'ds' for mode 'light/regular'.
 ```
 
 ## Troubleshoot
 
+Every message starts with `[@toghen/postcss]`, left out here.
+
 - **Every `@apply` stays in the output.** The polyfill is listed before Toghen. List Toghen first.
-- **An `@apply` stays in the output, and no message says why.** The polyfill leaves an `@apply` of a name it does not know, and writes no warning. Check the name against the mixins that `@toghen mixins;` writes, since a group whose keys are not all CSS properties gets none.
+- **An `@apply` stays in the output, and no message says why.** The polyfill leaves an `@apply` of a name it does not know, and writes no warning. Check the name against the mixins that `@toghen mixins;` writes, since a group whose keys are not all CSS properties gets none: see [Write the mixins](#write-the-mixins).
 - **The build stops over a mixin name.** Two paths give one name, as `fact.strip` and `fact-strip` both give `--fact-strip`: `"fact.strip" and "fact-strip" are both written as the mixin --fact-strip. Rename one of them, or give propertyName an injective rule.` The polyfill would drop both definitions, so this is always an error. Rename one.
-- **The mixins are missing.** The directive sits in a layer, where it is refused with this message: `Cannot write the mixins of "ds" inside a layer: a mixin has no cascade position of its own, and the mixins polyfill ignores one in a layer. Put @toghen mixins at the top of the stylesheet, outside any rule or layer.`
+- **The mixins are missing, and the build says that it cannot write them.** The message starts `Cannot write the mixins of "ds" inside a layer`, or `inside a rule`: move `@toghen mixins;` to the top of the stylesheet, outside both. Where it says `the argument is a collection`, the directive names a group: leave the argument out, or name the collection.
 - **The build says a directive was added after the plugin had written its mixins.** The directive is in a file that a plugin listed after Toghen imports. List that plugin first.
 - **An `@apply` does nothing.** `@apply` expands only in a style rule. Move it into the rule whose declarations you want.
 - **A part's rule is missing.** The subgroup's key is not a vocabulary value at that group, so it is a child group with its own mixin. Check the spelling, and that the axis is in the vocabulary at the group or above it.
-- **A group's mixins are missing, over two values of one axis.** `Cannot write the mixins of "button": Path 'button.hover.pressed.backgroundColor' nests two parts of axis 'state': 'hover' and 'pressed'. Give the group "com.toghen": { "css": { "parts": false } }, or rename a key.` One path holds one value of each axis, so split the path. If the group is no component, see [Keep a lookup table out of the parts](#keep-a-lookup-table-out-of-the-parts). The other groups are written.
+- **A group's mixins are missing, over two values of one axis.** `Cannot write the mixins of "button": Path 'button.hover.pressed.backgroundColor' nests two parts of axis 'state': 'hover' and 'pressed'.` One path holds one value of each axis, so split the path. If the group is no component, see [Keep a lookup table out of the parts](#keep-a-lookup-table-out-of-the-parts). The other groups are written.
 - **A value is not the one you wrote.** Two tokens write one custom property, as `button.pad-x` and `button.pad.x` both write `--button-pad-x`. The plugin reports it, the later declaration wins, and you rename one of them.
 - **A token is not written.** A path has a typo: `Cannot resolve token "ds.button.colour": Token 'button.colour' not found in collection 'ds' for mode 'light/regular'.`
 - **The build says a collection is not found.** The system has two token collections, so a path needs its collection name: `Cannot resolve token "text.default": Collection 'text' not found.`
