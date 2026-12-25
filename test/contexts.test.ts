@@ -859,6 +859,59 @@ describe('a token that no modifier changes alone, and two together do', () => {
   });
 });
 
+describe('a token with no value in a context of the modifier that writes it, and another modifier gives it one there', () => {
+  const color = (v: number) => ({ $type: 'color', $value: srgb(v) });
+  const attribute = (name: string) => ({ 'com.toghen': { css: { selector: `[data-${name}='{context}']` } } });
+  /** `t` has a value under light, and none under dark, where compact gives it one. */
+  const document = (order = ['density', 'theme'], base: object = {}, compact: object = { t: color(1) }) =>
+    ({
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { base: { sources: [{ x: color(0.5), ...base }] } },
+      modifiers: {
+        density: { default: 'cosy', contexts: { cosy: [], compact: [compact] }, $extensions: attribute('density') },
+        theme: { default: 'light', contexts: { light: [{ t: color(0.2) }], dark: [] }, $extensions: attribute('theme') },
+      },
+      resolutionOrder: [{ $ref: '#/sets/base' }, ...order.map((name) => ({ $ref: `#/modifiers/${name}` }))],
+    }) as unknown as ResolverDocument;
+  const said = (prop: string, advice: string) =>
+    `[@toghen/postcss] ${prop} has no value in context 'dark' of 'theme' alone, so no block writes it there. Where a context of 'density' that gives it one applies too, another value stays. ${advice}, or declare the combination yourself.`;
+
+  it("is warned of, never an error, and bind: 'chain' puts it right", async () => {
+    for (const references of ['resolve', 'var'] as const) {
+      // `run` builds under 'throw': the value at :root is what dark and compact show together
+      const out = await run('@toghen contexts ds;', document(), { references });
+      assert.equal(out.css.match(/--t: [^;}]*/g)?.join(), '--t: #333333 ,--t: #333333 ');
+      assert.deepEqual(out.warnings, [said('--t', "Use bind: 'chain'")]);
+    }
+    const chained = await run('@toghen contexts ds;', document(), { references: 'var', bind: 'chain' });
+    assert.match(chained.css, /\[data-density='compact'\] \{ --t--density: #ffffff; --t: var\(--t--theme, var\(--t--density\)\)/);
+    assert.ok(!chained.warnings.some((w) => w.includes('so no block writes it there')));
+  });
+
+  it('is said the same way where the default context has no spelling, and so no block', async () => {
+    const d = document();
+    (d.modifiers as any).theme.$extensions = { 'com.toghen': { css: { contexts: { dark: { selector: '.dark' } } } } };
+    assert.deepEqual((await run('@toghen contexts ds;', d, { references: 'var' })).warnings, [said('--t', "Use bind: 'chain'")]);
+  });
+
+  it('says nothing where the value that stands is the right one, or where no context gives one', async () => {
+    for (const references of ['resolve', 'var'] as const) {
+      // compact comes last, and its block writes the value
+      const last = await run('@toghen contexts ds;', document(['theme', 'density']), { references });
+      assert.ok(!last.warnings.some((w) => w.includes('has no value')), last.warnings.join());
+      const same = await run('@toghen contexts ds;', document(undefined, {}, { t: color(0.2) }), { references });
+      assert.deepEqual(same.warnings, []);
+      const none = await run('@toghen contexts ds;', document(undefined, {}, { x: color(1) }), { references });
+      assert.deepEqual(none.warnings, []);
+      // `u` has no value under dark either, so its line at :root stays, and `t` reads the right value there
+      const through = document(undefined, {}, { t: color(0.2) });
+      (through.modifiers as any).theme.contexts.light = [{ u: color(0.2), t: { $type: 'color', $value: '{u}' } }];
+      assert.deepEqual((await run('@toghen contexts ds;', through, { references })).warnings, []);
+    }
+  });
+});
+
 describe("a context named 'default'", () => {
   it('is read by its name where another context is the default', async () => {
     const d = doc(DENSITY);

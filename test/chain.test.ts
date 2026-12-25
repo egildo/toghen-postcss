@@ -640,6 +640,46 @@ describe("bind: 'chain' — text styles and members", () => {
     assert.deepEqual((await run('@toghen contexts ds;', d({ w: color(RED) }), RESOLVE)).warnings, []);
   });
 
+  it("says nothing under references: 'resolve' where one modifier alone changes the token and what it refers to", async () => {
+    // both follow dark, and dark's block holds the value of each
+    const both = (density: object | null) =>
+      world(
+        { t: color(BLUE), u: color(RED), copy: color('{t}') },
+        {
+          theme: modifier('theme', 'light', {
+            light: null,
+            dark: { t: { $value: RED }, copy: { $value: '{u}' }, u: { $value: srgb(0, 255, 0) } },
+          }),
+          density: modifier('density', 'cosy', { cosy: null, compact: density }),
+        },
+      );
+    const RESOLVE = { references: 'resolve', bind: 'chain' } as const;
+    const out = await run('@toghen contexts ds;', both({ other: color(RED) }), RESOLVE);
+    assert.ok(block(out.css, "[data-theme='dark']").includes('--copy: #00ff00'), out.css);
+    assert.deepEqual(out.warnings, []);
+    // a second modifier changes what it refers to: each block has the value for its own modifier alone
+    const two = await run('@toghen contexts ds;', both({ t: { $value: srgb(9, 9, 9) } }), RESOLVE);
+    assert.equal(two.warnings.length, 1);
+    assert.match(two.warnings[0], /^\[@toghen\/postcss\] Cannot chain "ds\.copy": it refers to "ds\.[tu]"/);
+  });
+
+  it('warns of a member of a token that refers to a whole composite, where no property holds that member of the composite', async () => {
+    // `line.thin` has no property for its colour: `border-color` is a longhand of `border`, and `thin` names none
+    const d = (dark: object, compact: object | null) =>
+      world(
+        { line: { thin: border(BLUE) }, card: { border: { $type: 'border', $value: '{line.thin}' } } },
+        {
+          theme: modifier('theme', 'light', { light: null, dark: { line: { thin: dark } } }),
+          density: modifier('density', 'cosy', { cosy: null, compact: compact && { line: { thin: compact } } }),
+        },
+      );
+    const out = await run('@toghen contexts ds;', d(border(RED), border(BLUE, 3)), { ...CHAIN, onUnresolved: 'throw' });
+    assert.ok(block(out.css, "[data-theme='dark']").includes('--card-border-color: #ff0000'), out.css);
+    assert.deepEqual(out.warnings, [said('ds.card.border', 'color')]);
+    // one modifier for all of it: each block is right
+    assert.deepEqual((await run('@toghen contexts ds;', d(border(RED, 2), null), CHAIN)).warnings, []);
+  });
+
   it('counts for a member only the modifiers that change that member', async () => {
     // theme gives another style, and density changes the size of both: each member of `body` has one modifier
     const styles = world(

@@ -273,9 +273,8 @@ function familyName(name: string): string {
   return `"${name.replace(/["\\]/g, '\\$&').replace(/[\n\r\f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
 }
 
-/** A font-family value as a comma-joined list of {@link familyName}s; a whole `var()` is left alone. */
+/** A font-family value as a comma-joined list of {@link familyName}s. */
 function fontFamilyList(family: unknown): string {
-  if (typeof family === 'string' && family.startsWith('var(')) return family;
   const names = typeof family === 'string' || Array.isArray(family) ? fontFamilyNames(family) : [family];
   return names.map((name) => familyName(String(name))).join(', ');
 }
@@ -898,11 +897,52 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
    */
   function valueAt(path: string, mode: string | undefined): unknown {
     try {
-      return system.resolveValue(path, mode);
+      const name = nameAt(path, mode);
+      if (name !== undefined) return name;
+      const value = system.resolveValue(path, mode) as any;
+      if (Array.isArray(value)) return typeAt(path, mode) === 'fontFamily' ? familyAt(path, mode) : value;
+      return Array.isArray(value?.fontFamily) ? { ...value, fontFamily: familyAt(`${path}.fontFamily`, mode) } : value;
     } catch (err) {
       const [, owner, member] = /^(.*)\.([^.]*)$/.exec(path) ?? [];
       if (!owner || !leftOut(owner, mode).includes(member)) throw err;
       return initialOf(member);
+    }
+  }
+
+  /**
+   * The names of a family that resolves to a list. Lib puts what an entry refers to in its place as authored, so a family
+   * written as one string with a reference in it, `"{font.brand}, Inter"`, would be one name there: its names are read apart.
+   */
+  function familyAt(path: string, mode: string | undefined): string[] {
+    const { owner, rest } = ownerOf(path);
+    const lookup = (to: string) => `${owner.split('.')[0]}.${to}`;
+    const wholeOf = (value: unknown) => (typeof value === 'string' ? referencesIn(value).find((r) => !r.interpolated)?.to : undefined);
+    const isFamily = (target: string) => typeAt(target, mode) === 'fontFamily';
+    const authored = rawValue(owner, mode);
+    // A text style that refers to another has that one's family.
+    const style = rest.length > 0 ? wholeOf(authored) : undefined;
+    if (style !== undefined) return familyAt([lookup(style), ...rest].join('.'), mode);
+    const family = getAt(authored, rest.join('.'));
+    const target = wholeOf(family);
+    if (target !== undefined && isFamily(lookup(target))) return familyAt(lookup(target), mode);
+    if (!Array.isArray(family)) return fontFamilyNames(system.resolveValue(path, mode) as string | string[]);
+    return family.flatMap((entry) => {
+      const to = wholeOf(entry);
+      if (to !== undefined) return isFamily(lookup(to)) ? familyAt(lookup(to), mode) : [String(valueAt(lookup(to), mode))];
+      return literalText(
+        referencesIn(entry).reduce((text, r) => text.split(r.written).join(valueToCss(valueAt(lookup(r.to), mode))), entry),
+      );
+    });
+  }
+
+  /** The name at an index of a family, or `undefined` where the path is none. */
+  function nameAt(path: string, mode: string | undefined): string | undefined {
+    const [, list, index] = /^(.+)\.(\d+)$/.exec(path) ?? [];
+    if (list === undefined) return undefined;
+    try {
+      return typeAt(list, mode) === 'fontFamily' ? familyAt(list, mode)[Number(index)] : undefined;
+    } catch {
+      return undefined; // the core says what is wrong with the path
     }
   }
 
@@ -993,8 +1033,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     const value = overlay(owner, mode, refs);
     // An index counts in the list as it is read: where the one written holds another list, or is one string, the name is read there.
     if (typeAt(path, mode) === 'familyName') {
-      const [written, read] = [value, system.resolveToken(owner, mode)!.$value].map((v) => getAt(v, rest.slice(0, -1).join('.')));
-      if (!Array.isArray(written) || written.length !== (read as unknown[]).length) return system.resolveValue(path, mode);
+      const written = getAt(value, rest.slice(0, -1).join('.'));
+      if (!Array.isArray(written) || written.length !== familyAt(path.slice(0, path.lastIndexOf('.')), mode).length)
+        return valueAt(path, mode);
     }
     return getAt(value, rest.join('.'));
   }
@@ -1577,9 +1618,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     }
     if (!plan && collection.resolver) {
       const writing = modifiers.filter((m) => !refused.has(m.name));
-      const { back, over, alone } = givenBack(collection, writing, everything, texts);
+      const { back, over, alone, none } = givenBack(collection, writing, everything, texts);
       for (const message of back) report(atRule, result, message);
-      for (const message of [...over, ...alone]) atRule.warn(result, message);
+      for (const message of [...over, ...alone, ...none]) atRule.warn(result, message);
     }
     collisions(atRule, result, everything);
     if (layered) orders.set(root, layerOrders.set(layer, order));
@@ -1593,7 +1634,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
    * text is there: under 'var' it follows what it refers to. `modifiers` are in the order they win in.
    * And `over`, under 'var': the sentences for a line of a later block that wins over an earlier one with a value the two
    * together do not have. And `alone`: those for what neither modifier changes alone and the two change together, which no
-   * block of theirs writes.
+   * block of theirs writes. And `none`: those for a context in which a token has no value, where a second modifier gives it
+   * one: no block writes it there, and the text of the defaults or of the second modifier's block stays.
    * ponytail: pairs of modifiers only; what takes three to show is not reported.
    */
   function givenBack(
@@ -1601,7 +1643,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     modifiers: ModeModifier[],
     everything: Written[],
     texts: Texts,
-  ): { back: string[]; over: string[]; alone: string[] } {
+  ): { back: string[]; over: string[]; alone: string[]; none: string[] } {
     const resolver = collection.resolver!;
     const lightDark = modifiers.filter((m) => getLightDark(m));
     // One color-scheme sets every modifier written with light-dark(): each is on the side of the one asked for.
@@ -1647,10 +1689,14 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       const wanted = at(who, under);
       const read = text.replace(/var\((--[^(),\s]+)\)/g, (whole, prop: string) => {
         const lookup = lookupOf(prop);
-        return (lookup && at(lookup, under)) ?? whole;
+        // One with no value there is written by no block, so its value by default stays.
+        return (lookup && (at(lookup, under) ?? at(lookup, {}))) ?? whole;
       });
       // A value the core cannot give is nothing to compare with.
       if (read === wanted || wanted === undefined) return true;
+      // The core leaves the names of a list that `familyAt` reads apart as one, so they are compared without their quotes.
+      if (/^(?:fontFamily|typography)$/.test(typeAt(who, undefined) ?? '') && read.replaceAll('"', '') === wanted.replaceAll('"', ''))
+        return true;
       // The core leaves the calc() of a number as text; as a line height, which may be a number, it computes it.
       if (typeAt(who, undefined) === 'number') {
         try {
@@ -1677,9 +1723,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       }
     };
     type Found = Map<string, { props: string[]; first: string; second: string; advice: string }>;
-    const [found, over, alone]: Found[] = [new Map(), new Map(), new Map()];
+    const [found, over, alone, none]: Found[] = [new Map(), new Map(), new Map(), new Map()];
     const tell = (all: Found, prop: string, owner: string, first: string, second: string, advice: string) => {
-      // `over` and `alone` have one sentence for a token and a pair: its members come last, and theirs is the advice that holds for all.
+      // All but `found` have one sentence for a token and a pair: its members come last, and theirs is the advice that holds for all.
       const key = [owner, first, second, all === found ? advice : ''].join('\0');
       const known = all.get(key);
       if (known) {
@@ -1731,12 +1777,28 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       // The text of the defaults, where neither of two modifiers has a line for it.
       const mode = collection.getDefaultMode();
       const plain = textOf(who, mode);
+      // The contexts in which it has a value with the others at their defaults, or has none. One a set gives a value always has one.
+      const given = (m: ModeModifier, has = true) =>
+        spelled(m).filter((c) => (chain?.base !== undefined || at(who, input(m, c)) !== undefined) === has);
+      for (const m of plain === undefined ? [] : modifiers.filter((m) => depends.includes(m.name))) {
+        for (const context of given(m, false)) {
+          for (const other of modifiers) {
+            if (other === m || !depends.includes(other.name) || (getLightDark(m) && getLightDark(other))) continue;
+            const wrong = spelled(other).some((c) => {
+              const text = said?.get(other.name)?.get(c);
+              const [stays, from] = text === undefined ? [plain!, mode] : [text, collection.modeNamed(`${other.name}=${c}`)];
+              return !stands(stays, who, from, { ...input(m, context), ...input(other, c) });
+            });
+            if (wrong) tell(none, prop, owner, `context '${context}' of '${m.name}'`, other.name, advice);
+          }
+        }
+      }
       const able = modifiers.filter((m) => !said?.has(m.name) && depends.includes(m.name));
       for (const [i, second] of able.entries()) {
         for (const first of able.slice(0, i)) {
           if (plain === undefined || (getLightDark(first) && getLightDark(second))) continue;
-          const wrong = spelled(first).some((a) =>
-            spelled(second).some((b) => !stands(plain, who, mode, { ...input(first, a), ...input(second, b) })),
+          const wrong = given(first).some((a) =>
+            given(second).some((b) => !stands(plain, who, mode, { ...input(first, a), ...input(second, b) })),
           );
           if (wrong) tell(alone, prop, owner, first.name, second.name, advice);
         }
@@ -1779,6 +1841,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       alone: [...alone.values()].map(
         ({ props, first, second, advice }) =>
           `[@toghen/postcss] ${words(props)} where '${first}' and '${second}' both apply, and under neither alone, so the blocks of both leave ${props.length > 1 ? 'them' : 'it'} out: where both apply, the value without the two stays. ${advice}, or declare the combination yourself.`,
+      ),
+      none: [...none.values()].map(
+        ({ props, first, second, advice }) =>
+          `[@toghen/postcss] ${props.join(' and ')} ${props.length > 1 ? 'have' : 'has'} no value in ${first} alone, so no block writes ${props.length > 1 ? 'them' : 'it'} there. Where a context of '${second}' that gives ${props.length > 1 ? 'them' : 'it'} one applies too, another value stays. ${advice}, or declare the combination yourself.`,
       ),
     };
   }
@@ -1988,12 +2054,25 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       );
     };
 
+    // The mixins the stylesheet applies: a group that gets none is said only where it is one of them, since the keys of a
+    // scale name a property often enough (`inset`) to tell nothing.
+    const asked = new Set<string>();
+    atRule.root().walkAtRules('apply', ({ params }) => void asked.add(params.split('(')[0].trim()));
     // A group that is no part, whose tokens one level down all have a CSS property for a key: what it writes of its own.
     const ownMemo = new Map<string, ChildProps[] | undefined>();
     const own = (g: string): ChildProps[] | undefined => {
       if (!ownMemo.has(g)) {
         const entries = group(full(g), mode);
-        const written = entries.length === 0 || !entries.every((e) => isProperty(e.prop)) ? undefined : body(entries);
+        const keys = entries.filter((e) => !isProperty(e.prop)).map((e) => `"${e.lookup.slice(full(g).length + 1)}"`);
+        const name = propertyName(full(g));
+        if (keys.length > 0 && asked.has(name)) {
+          const [are, them, their] = keys.length > 1 ? ['are', 'them', 'their'] : ['is', 'it', 'its'];
+          atRule.warn(
+            result,
+            `[@toghen/postcss] The group "${g}" gets no mixin, and the stylesheet applies ${name}: ${keys.join(', ')} ${are} no CSS property, and a mixin declares every key of its group. Rename ${them}, move ${them} to a group of ${their} own, or keep ${them} out of the mixin with $extensions["com.toghen"].css.write: false.`,
+          );
+        }
+        const written = entries.length === 0 || keys.length > 0 ? undefined : body(entries);
         ownMemo.set(g, written && written.length > 0 ? written : undefined);
       }
       return ownMemo.get(g);
@@ -2304,12 +2383,20 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           return undefined; // no value there
         }
       });
-      const written = chain
-        ? inputs.map((input) => {
-            const step = chain.links.map((link) => link.steps[input[link.modifier]]).find((s) => !('fallThrough' in s));
-            return step ? 'value' in step && step.value : chain.base;
-          })
-        : modes.map((mode) => collection.getToken(ref, mode)?.$value);
+      const says = ({ links, base }: Chain, input: Record<string, string>) => {
+        const step = links.map((link) => link.steps[input[link.modifier]]).find((s) => !('fallThrough' in s));
+        return step ? 'value' in step && step.value : base;
+      };
+      const written = chain ? inputs.map((input) => says(chain, input)) : modes.map((mode) => collection.getToken(ref, mode)?.$value);
+      // What a member is written as where the token is one reference: the property of that member of its target, or, where the
+      // target has none, what the target says there.
+      const behind = (value: unknown, member: string, input: Record<string, string>): unknown => {
+        const target = typeof value === 'string' ? referencesIn(value).find((r) => !r.interpolated)?.to : undefined;
+        if (target === undefined || ownerOfRef(target) !== target) return value;
+        if (modes.some((mode) => propertyOf(`${collection.name}.${target}.${member}`, mode))) return value;
+        const next = resolver.contextsOf(target).chains.$value;
+        return next ? behind(says(next, input), member, input) : value;
+      };
       const said: string[] = [];
       let own = false;
       const reach = new Set<string>();
@@ -2332,7 +2419,12 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         if (by.length === 0) continue;
         const steady = references === 'var' && new Set(written.map((value) => JSON.stringify(at(value)))).size === 1;
         if (member === '' ? !steady : steady || by.length === 1) depends.set(member ? `${lookup}.${member}` : lookup, by);
-        if (steady || by.length === 1) continue;
+        if (by.length === 1) continue;
+        if (
+          steady &&
+          !(chain && member && new Set(inputs.map((input, i) => JSON.stringify(at(behind(written[i], member, input))))).size > 1)
+        )
+          continue;
         // Under 'resolve' the two-modifier warning says it, unless the blocks of one leave it out: a value given back as it is by default.
         if (references === 'resolve' && by.every((name) => writes(lookup, member, name))) continue;
         if (!member && !isBlock) {
@@ -2381,6 +2473,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       const moving =
         references === 'resolve' ? [...definedValues, chain.base].flatMap(refsIn).find((r) => dependsOf(r).length > 0) : undefined;
       if (moving !== undefined) {
+        // One modifier for all of it: each of its blocks has the value of its context, and no other changes it.
+        if (on.length < 2) continue;
         notes.push(
           `[@toghen/postcss] Cannot chain "${lookup}": it refers to "${collection.name}.${moving}", which depends on ${dependsOf(moving).join(', ')}, and references: 'resolve' writes that value bound early. Use references: 'var'.`,
         );

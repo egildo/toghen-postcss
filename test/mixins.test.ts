@@ -390,3 +390,35 @@ describe('@toghen mixins: a member with no CSS spelling', () => {
     await assert.rejects(toghen('@toghen mixins;', { onUnresolved: 'throw' }, card()), /Cannot write token "ds\.card\.backgroundImage"/);
   });
 });
+
+describe('a group that gets no mixin because of a key that is no CSS property', () => {
+  const lost = (group: string, keys: string) =>
+    `[@toghen/postcss] The group "${group}" gets no mixin, and the stylesheet applies --${group}: ${keys} no CSS property, and a mixin declares every key of its group. Rename it, move it to a group of its own, or keep it out of the mixin with $extensions["com.toghen"].css.write: false.`;
+
+  it('is warned of where the stylesheet applies it, naming the group and the key, and never stops the build', async () => {
+    const d = doc({}, { chip: { color: { $type: 'color', $value: INK }, 'scale-factor': { $type: 'number', $value: 2 } } });
+    const out = await toghen(
+      '@toghen mixins; .chip { @apply --chip; } .badge { &:hover { @apply --badge; } }',
+      { onUnresolved: 'throw' },
+      d,
+    );
+    assert.deepEqual(out.warnings, [lost('badge', '"tone" is'), lost('chip', '"scale-factor" is')]);
+    assert.equal(ruleOf(out.css, '--chip'), undefined);
+
+    // the way out it names, and several keys in one sentence
+    const kept = { $type: 'number', $value: 2, $extensions: { 'com.toghen': { css: { write: false } } } };
+    const mended = doc({}, { chip: { color: { $type: 'color', $value: INK }, 'scale-factor': kept } });
+    const right = await toghen('@toghen mixins; .chip { @apply --chip; }', {}, mended);
+    assert.deepEqual(right.warnings, []);
+    assert.ok(ruleOf(right.css, '--chip'));
+    assert.match(
+      (await toghen('@toghen mixins; .a { @apply --space; }')).warnings.join(),
+      /"100", "200" are no CSS property, .* Rename them,/,
+    );
+  });
+
+  it('says nothing of a group that nothing applies, such as a scale with one key that names a property', async () => {
+    const d = doc({}, { sp: { $type: 'dimension', 1: { $value: px(4) }, 2: { $value: px(8) }, inset: { $value: px(12) } } });
+    assert.deepEqual((await toghen('@toghen mixins; .a { @apply --button; @apply --sp-inset; }', {}, d)).warnings, []);
+  });
+});

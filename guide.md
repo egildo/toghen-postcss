@@ -294,7 +294,13 @@ The `@contents` line is where a block given to `@apply` lands; see [Place a decl
 }
 ```
 
-**Name a component's tokens as CSS properties.** One key that is no property, such as `size` in `button.icon`, leaves the whole group without a mixin. The build does not say so, and an `@apply --button-icon;` stays in the output. What to do depends on the key:
+**Name a component's tokens as CSS properties.** One key that is no property, such as `size` in `button.icon`, leaves the whole group without a mixin, and an `@apply --button-icon;` stays in the output. Where the stylesheet has that `@apply`, the build warns:
+
+```text
+[@toghen/postcss] The group "button.icon" gets no mixin, and the stylesheet applies --button-icon: "size" is no CSS property, and a mixin declares every key of its group. Rename it, move it to a group of its own, or keep it out of the mixin with $extensions["com.toghen"].css.write: false.
+```
+
+What to do depends on the key:
 
 - **A key that is no property** goes in a subgroup, such as `button.icon.box.size`, which you read with `t(button.icon.box.size)`.
 - **A key that is a property, used for something else**, such as a `scale` that you read inside a `transform`, stays where it is and gets `"$extensions": { "com.toghen": { "css": { "write": false } } }`. The mixin leaves the token out, and `t()` still reads it. See [`css.write`](./reference.md#css-write).
@@ -849,7 +855,7 @@ Without the option, the build also says when one modifier changes a token and a 
 
 This one stops the build under `onUnresolved: 'throw'`.
 
-Two more are only warnings. Under `references: 'var'`, both modifiers can write a value of their own, and the later block, also that of its default context, takes the earlier one's away:
+Three more are only warnings. Under `references: 'var'`, both modifiers can write a value of their own, and the later block, also that of its default context, takes the earlier one's away:
 
 ```text
 [@toghen/postcss] --surface-stripe changes under 'theme' and 'density', and the later block wins where both apply, with a value that is not the one of the two together. Use bind: 'chain', or declare the combination yourself.
@@ -860,6 +866,14 @@ And a token can change only where two modifiers both apply. For example, compact
 ```text
 [@toghen/postcss] --surface-stripe changes where 'theme' and 'density' both apply, and under neither alone, so the blocks of both leave it out: where both apply, the value without the two stays. Use bind: 'chain', or declare the combination yourself.
 ```
+
+Last, a token can have no value in one context, where the other modifier gives it one. For example, only light and compact give it a value. No block writes it under dark, so where dark and compact both apply light's value stays:
+
+```text
+[@toghen/postcss] --surface-stripe has no value in context 'dark' of 'theme' alone, so no block writes it there. Where a context of 'density' that gives it one applies too, another value stays. Use bind: 'chain', or declare the combination yourself.
+```
+
+Giving the token a value under dark is the simpler way out.
 
 ## Theme a system with a map
 
@@ -968,7 +982,7 @@ With the default, `warn`, the build prints this message:
 Every message starts with `[@toghen/postcss]`, left out here.
 
 - **Every `@apply` stays in the output.** The polyfill is listed before Toghen. List Toghen first.
-- **An `@apply` stays in the output, and no message says why.** The polyfill leaves an `@apply` of a name it does not know, and writes no warning. Check the name against the mixins that `@toghen mixins;` writes, since a group whose keys are not all CSS properties gets none: see [Write the mixins](#write-the-mixins).
+- **An `@apply` stays in the output.** The polyfill leaves an `@apply` of a name it does not know, and writes no warning. If Toghen warns that the group gets no mixin, one of its keys is no CSS property: see [Write the mixins](#write-the-mixins). If nothing is said, check the name against the mixins that `@toghen mixins;` writes in that stylesheet.
 - **The build stops over a mixin name.** Two paths give one name, as `fact.strip` and `fact-strip` both give `--fact-strip`: `"fact.strip" and "fact-strip" are both written as the mixin --fact-strip. Rename one of them, or give propertyName an injective rule.` The polyfill would drop both definitions, so this is always an error. Rename one.
 - **The mixins are missing, and the build says that it cannot write them.** The message starts `Cannot write the mixins of "ds" inside a layer`, or `inside a rule`: move `@toghen mixins;` to the top of the stylesheet, outside both. Where it says `the argument is a collection`, the directive names a group: leave the argument out, or name the collection.
 - **The build says a directive was added after the plugin had written its mixins.** The directive is in a file that a plugin listed after Toghen imports. List that plugin first.

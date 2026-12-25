@@ -92,6 +92,7 @@ Some messages ignore this option:
 |---|---|
 | A warning | A property that changes [under two modifiers](#where-two-modifiers-change-one-property), or only where the two both apply |
 | | A token that [cannot be chained](#messages-for-chains), or has no value in some contexts |
+| | A group that the stylesheet applies and that [gets no mixin](#messages-for-mixins) |
 | | A [read of a member](#messages-for-reads) that does not follow a part |
 | | A mixin that [mixes tokens of several files](#origins) |
 | Stops the build | Two mixins of one name |
@@ -144,12 +145,9 @@ A family written as one string with commas is split by lib's [`fontFamilyNames`]
 
 A double quote, a backslash and a line break in a name are escaped, so write the plain name in the token file. One name read by its index, `t(type.label.fontFamily.1)`, is quoted as it is in the list. A list that refers to another list keeps the reference in its place under `references: 'var'`, as `var(--font-base), serif`. An index counts in the resolved list, with the other list's names in it.
 
-A family written as one string with a reference in it comes out wrong in two cases, and no message says so:
+A family written as one string with a reference in it is a list too, and each of its names is quoted on its own. Under `references: 'var'`, `"{font.brand}, 3D Font"` is written `var(--font-brand), "3D Font"`. With `font.text` as `"{font.brand}, Inter"`, the list `["{font.text}", "serif"]` is written `"Brand Sans", Inter, serif` where it is resolved.
 
-- **A name beside the reference**, under `references: 'var'`. `"{font.brand}, 3D Font"` is written `var(--font-brand), 3D Font`, without the quotes that `3D Font` needs, and CSS does not accept it.
-- **A list that refers to such a string**, where the value is written resolved and not as a [chain](#bind). With `font.text` as `"{font.brand}, Inter"`, the list `["{font.text}", "serif"]` is written `"Brand Sans, Inter", serif`: one quoted name of a font that does not exist.
-
-Write the family as a list with one name in each entry, `["{font.brand}", "3D Font"]`, and both are right.
+A reference inside one name, as in `"{font.brand} Pro"`, is written `var(--font-brand) Pro` under `references: 'var'`. CSS does not accept that where the brand's name needs quotes, and no message says so. Give the whole name a token of its own.
 
 ### `composites`
 
@@ -218,10 +216,10 @@ With `'chain'`, `@toghen contexts` writes a token that more than one modifier ch
 | A token that one modifier changes, and that refers, in one of its contexts or by default, to a token another modifier changes | A chain |
 | A token that one modifier changes, in any other case | Written as without the option |
 | Under `references: 'var'`, a token that is one reference in every context | Its `var()`, in the blocks of every modifier that changes its value |
-| Under `references: 'resolve'`, a token that refers to a token that a modifier changes | Resolved values, not a chain. [Messages for chains](#messages-for-chains) says when it is warned of |
+| Under `references: 'resolve'`, a token that refers to a token that a modifier changes | Resolved values, not a chain. [Messages for chains](#messages-for-chains) says when it is warned of; where one modifier alone changes both, it is right and nothing is said |
 | A text style, or a member of a composite (`--card-border-color`) | Never a chain |
 
-A member that is one reference in every context is written, under `references: 'var'`, in the blocks of every modifier that changes its value, and combines as the token does. Any other member that two modifiers change gets a [warning](#messages-for-chains). Under `references: 'resolve'` that holds also where one of them only gives the member back as it is by default.
+A member that is one reference in every context is written, under `references: 'var'`, in the blocks of every modifier that changes its value, and combines as the token does. Where the token is one reference to a whole composite that has no property for the member, the member is written with the value it has there, and is not one reference. Any other member that two modifiers change gets a [warning](#messages-for-chains). Under `references: 'resolve'` that holds also where one of them only gives the member back as it is by default.
 
 Without the option, a token that comes out wrong where two modifiers both apply is reported: see [Where two modifiers change one property](#where-two-modifiers-change-one-property).
 
@@ -267,7 +265,7 @@ Beside tokens, types and descriptions, the plugin reads the `css` member of `$ex
 
 ### `css.write`
 
-`$extensions["com.toghen"].css.write: false` on a token keeps it out of its group's mixin: the mixin does not write it as a declaration, `@toghen declare` still declares its custom property, and `t(path)` reads it as before. For a key that is a CSS property used for something else (a token keyed `scale`, read by hand for `transform: scale(…)`). A part token with no [twin](https://codeberg.org/Toghen/lib/src/branch/main/model.md#glossary) and `write: false` is not set directly either. A key that is not a property at all goes in a subgroup instead: left directly in the group, it leaves the group without a mixin, and the build does not say so.
+`$extensions["com.toghen"].css.write: false` on a token keeps it out of its group's mixin: the mixin does not write it as a declaration, `@toghen declare` still declares its custom property, and `t(path)` reads it as before. For a key that is a CSS property used for something else (a token keyed `scale`, read by hand for `transform: scale(…)`). A part token with no [twin](https://codeberg.org/Toghen/lib/src/branch/main/model.md#glossary) and `write: false` is not set directly either. A key that is not a property at all goes in a subgroup instead: left directly in the group, it leaves the group without a mixin, which is [warned of](#messages-for-mixins) where the stylesheet applies the group. It may carry `write: false` too, and then the group has its mixin.
 
 ---
 
@@ -369,10 +367,11 @@ What the two blocks give where both apply depends on [`references`](#references)
 | `'var'`, a token made of references that are the same in every context | The browser combines the two |
 | `'var'`, blocks that write different texts | The later block wins whole. The plugin warns where the value is then not the one of the two contexts together |
 
-Two cases are reported under either setting, because the block that should hold the property leaves it out:
+Three cases are reported under either setting, because the block that should hold the property leaves it out:
 
 - **One modifier changes a property, and a second gives it back as it is by default.** The blocks of the second leave it out, as they do every token they do not change, and the value of the first stays where both apply.
 - **Neither changes the property alone, and the two together do.** It is in the blocks of neither, and keeps the value it has without them.
+- **A token has no value in one context, and a second modifier gives it one there.** No block of the first writes it in that context, so where both apply the value by default stays, or the one of the second modifier's block, which can be another one than the two together give.
 
 With [`bind: 'chain'`](#bind), a token's own property is written so that the two combine, where the plugin can chain it.
 
@@ -658,6 +657,7 @@ No CSS serialisation for a value of shape <keys>. Composite types the core resol
 | Warning, always a warning: `<prop> changes under '<modifier>' and '<modifier>'. Written as resolved values, the later block wins where both apply, which is right only if its value does not depend on both. Use references: 'var', or declare the combination yourself.` | A property changes under two modifiers and `references` is `'resolve'`. | Use `references: 'var'`, or declare the combination yourself. |
 | Warning, always a warning: `<prop> changes under '<modifier>' and '<second>', and the later block wins where both apply, with a value that is not the one of the two together. <advice>, or declare the combination yourself.` | Without `bind`, under `references: 'var'`. The blocks of both write the property. The block of a default context counts too: a later `light` that writes the value by default takes away what an earlier `compact` gives. Several members of one token are named in one message, with the advice that holds for the members. | See [What the messages about two modifiers advise](#what-the-messages-about-two-modifiers-advise). |
 | Warning, always a warning: `<prop> changes where '<modifier>' and '<second>' both apply, and under neither alone, so the blocks of both leave it out: where both apply, the value without the two stays. <advice>, or declare the combination yourself.` | Without `bind`, no context of the two modifiers changes the token alone, and a context of each together does. For example, compact points it at a token of the same value, and dark changes that one. Under `references: 'var'` this is said of the token itself, not of one that refers to it. | See [What the messages about two modifiers advise](#what-the-messages-about-two-modifiers-advise). |
+| Warning, always a warning: `<prop> has no value in context '<context>' of '<modifier>' alone, so no block writes it there. Where a context of '<second>' that gives it one applies too, another value stays. <advice>, or declare the combination yourself.` Several members of one token are named in one message. | Without `bind`, a token has a value by default and none in one context of a modifier, and a context of a second gives it one there. For example, only light and compact give it a value: where dark and compact both apply, light's stays. | Give it a value in that context, or see [What the messages about two modifiers advise](#what-the-messages-about-two-modifiers-advise). |
 | `<prop> changes under '<modifier>', and '<second>' gives it back as by default, so the block of '<second>' leaves it out: where both apply, the value of '<modifier>' stays. <advice>, or declare the combination yourself.` Several members of one token are named in one message. | Without `bind`, a token is changed by one modifier, and a context of a second gives it the value it has by default. Under `references: 'var'` this is said of the token itself, not of one that refers to it, and only where the text left standing gives another value than the two contexts together. | See [What the messages about two modifiers advise](#what-the-messages-about-two-modifiers-advise). |
 
 #### What the messages about two modifiers advise
@@ -677,8 +677,8 @@ These appear only with `bind: 'chain'`.
 |---|---|---|
 | `Cannot write chains for "<path>": collection '<name>' was not built from a resolver document, so it cannot say which modifier a token falls through to. Build it with resolveContextsToDesignSystem(), or leave out bind: 'chain'.` | The collection was not built from a resolver document. | Build it with `resolveContextsToDesignSystem()`, or drop the option. |
 | `Cannot write the chain of "<token>": its <owner> property <prop> is also the property of <holder>. Rename one of them, or give propertyName an injective rule.` | A link, flag or guarded step has the same name as another property. | Rename a token, or give `propertyName` an injective rule. |
-| Warning, always a warning: `Cannot chain "<token>": it refers to "<collection>.<target>", which depends on <modifiers>, and references: 'resolve' writes that value bound early. Use references: 'var'.` | Under `'resolve'`, a modifier changes the token, and it refers to a token that a modifier changes, the same one or another. A token that only refers, such as `{surface.accent}`, gets this where one of the modifiers gives the value back as it is by default, and otherwise the warning that its property changes under them. | Use `references: 'var'`. |
-| Warning, always a warning: `Cannot chain "<token>" (<members>): only a token's own property is chained, not a text style or a member of a composite. Modifiers: …. Each block writes it whole, bound early: where two of them apply, one wins whole.` | More than one modifier changes these members, or what they refer to, and their text is not the same in every context. | Give the member a token of its own and refer to it under `references: 'var'`, so that token is chained. For a composite, reading the token whole also works. |
+| Warning, always a warning: `Cannot chain "<token>": it refers to "<collection>.<target>", which depends on <modifiers>, and references: 'resolve' writes that value bound early. Use references: 'var'.` | Under `'resolve'`, more than one modifier changes the token or what it refers to, and it refers to a token that a modifier changes. A token that only refers, such as `{surface.accent}`, gets this where one of the modifiers gives the value back as it is by default, and otherwise the warning that its property changes under them. | Use `references: 'var'`. |
+| Warning, always a warning: `Cannot chain "<token>" (<members>): only a token's own property is chained, not a text style or a member of a composite. Modifiers: …. Each block writes it whole, bound early: where two of them apply, one wins whole.` | More than one modifier changes these members, or what they refer to, and their text is not the same in every context. A member of a token that is one reference to a whole composite counts, where that composite has no property for the member and gives it different texts. | Give the member a token of its own and refer to it under `references: 'var'`, so that token is chained. For a composite, reading the token whole also works. |
 | Warning, always a warning: `"<token>" has no value where <modifier>=<context>. The head is written without a final fallback there.` | The token has no value in a combination of contexts, which the message joins with `and`. | Give it a value in the default, or accept the missing fallback. |
 
 Of the message that names members:
@@ -696,6 +696,7 @@ Of the message that names members:
 | `Cannot write the mixins of "<path>": the argument is a collection, and may be left out when the system has one.` | A path was given where a collection name is expected. | Name the collection, or leave the argument out. |
 | `Cannot write the mixins of "<path>": it names no token.` | The collection holds no token. | Check the collection. |
 | `Cannot write the mixins of "<group>": <lib message>` | A path in that top-level group has two values of one axis, for example `Path 'button.hover.pressed.backgroundColor' nests two parts of axis 'state': 'hover' and 'pressed'. Give the group "com.toghen": { "css": { "parts": false } }, or rename a key.` The group's mixins are left out; the others are written. | Remove one of the two parts from the path, or give a group that is no component `parts: false`. |
+| Warning, always a warning: `The group "<group>" gets no mixin, and the stylesheet applies <name>: "<key>" is no CSS property, and a mixin declares every key of its group. Rename it, move it to a group of its own, or keep it out of the mixin with $extensions["com.toghen"].css.write: false.` It names every such key. | An `@apply` in the stylesheet names a group with a key that is no CSS property. A group that nothing in the stylesheet applies is not said: a scale of spaces with a key `inset` is no component. | As the message says. See [`css.write`](#css-write). |
 | Error, always: `"<a>" and "<b>" are both written as the mixin <name>. Rename one of them, or give propertyName an injective rule.` A when-mixin is named by its context, as `theme=dark`. | Two paths, or a path and a context, give one mixin name. | Rename one, or give `propertyName` an injective rule. |
 
 ### Messages for spellings
