@@ -747,7 +747,9 @@ describe("bind: 'chain' — with the rest of the plugin", () => {
       out.raw,
       "@layer tokens { @layer defaults, scheme, contrast; @layer defaults { :root { --tone-base: #111111; --tone-alert: var(--tone-base); --tone-copy: var(--tone-alert) } } @layer scheme { [data-scheme='light'] { --tone-alert: var(--tone-base); --tone-copy: var(--tone-alert) } [data-scheme='dark'] { --tone-alert: #aa0000; --tone-copy: var(--tone-alert) } } @layer contrast { [data-contrast='normal'] { --tone-base: #111111; --tone-alert: var(--tone-base); --tone-copy: var(--tone-alert) } [data-contrast='high'] { --tone-base: #222222; --tone-alert: var(--tone-base); --tone-copy: var(--tone-alert) } } }",
     );
-    assert.deepEqual(out.warnings, []);
+    assert.deepEqual(out.warnings, [
+      "[@toghen/postcss] --tone-alert changes under 'scheme' and 'contrast', and the later block wins where both apply, with a value that is not the one of the two together. Use bind: 'chain', or declare the combination yourself.",
+    ]);
     const resolved = await run('@toghen contexts ds;', twoAxes(true));
     assert.match(resolved.warnings[0], /--tone-alert changes under 'scheme' and 'contrast'/);
   });
@@ -830,5 +832,65 @@ describe("bind: 'chain' — a link's name", () => {
     assert.match(out.css, /--surface-raised--colorScheme: #2b2b2b/);
     assert.match(out.css, /--surface-raised: var\(--surface-raised--tone, var\(--surface-raised--colorScheme, #ffffff\)\)/);
     assert.doesNotMatch(out.css, /--color-scheme|object Object|toghen\(/);
+  });
+});
+
+describe("bind: 'chain' and a font family that refers to another", () => {
+  // `stack` refers to `list` in its base and in one link; the other link is a list of its own. Nothing referred to moves.
+  const family = (value: unknown) => ({ $type: 'fontFamily', $value: value });
+  const families = (base: unknown, dark: unknown = base) =>
+    world(
+      {
+        font: {
+          list: family(['Foo Bar', 'Inter']),
+          name: family('Foo Bar'),
+          odd: family(['Say "Hi"', 'Alpha, Beta']),
+          alias: family('{font.list}'),
+          stack: family(base),
+        },
+        text: {
+          body: { $type: 'typography', $value: { fontFamily: base, fontSize: px(16), fontWeight: 400, lineHeight: 1.5 } },
+        },
+      },
+      {
+        scheme: modifier('scheme', 'light', { light: null, dark: { font: { stack: { $value: dark } } } }),
+        tone: modifier('tone', 'calm', { calm: null, loud: { font: { stack: { $value: ['Zeta', 'serif'] } } } }),
+      },
+    );
+  const link = (css: string) => /\[data-scheme='dark'\] \{ --font-stack--scheme: ([^;]*);/.exec(css)?.[1];
+  const base = (css: string) => /--font-stack: var\(--font-stack--tone, var\(--font-stack--scheme, (.*?)\)\);/.exec(css)?.[1];
+
+  it("writes each name of the other list as a name under references: 'resolve', as the ordinary output does", async () => {
+    const cases: [unknown, string][] = [
+      [['{font.list}', 'serif'], '"Foo Bar", Inter, serif'],
+      [['Zeta', '{font.alias}', 'serif'], 'Zeta, "Foo Bar", Inter, serif'],
+      [['{font.name}', 'serif'], '"Foo Bar", serif'],
+      [['{font.odd}', 'serif'], '"Say \\"Hi\\"", "Alpha, Beta", serif'],
+      ['{font.odd}', '"Say \\"Hi\\"", "Alpha, Beta"'],
+      ['"{font.name}", serif', '"Foo Bar", serif'],
+    ];
+    for (const [value, expected] of cases) {
+      const plain = await run(':root { @toghen declare ds.font.stack; }', families(value));
+      assert.equal(plain.css, `:root { --font-stack: ${expected}; }`);
+      const { css, warnings } = await run('@toghen contexts ds;', families(value), { references: 'resolve', bind: 'chain' });
+      assert.deepEqual(warnings, []);
+      assert.equal(base(css), expected, 'the base');
+      const linked = await run('@toghen contexts ds;', families('Inter', value), { references: 'resolve', bind: 'chain' });
+      assert.equal(link(linked.css), expected, 'a link');
+    }
+  });
+
+  it("keeps the reference in its place under references: 'var', and a text style is written as without the option", async () => {
+    const d = families(['{font.list}', 'serif']);
+    assert.equal(base((await run('@toghen contexts ds;', d, CHAIN)).css), 'var(--font-list), serif');
+    for (const [references, expected] of [
+      ['var', 'var(--font-list), serif'],
+      ['resolve', '"Foo Bar", Inter, serif'],
+    ] as const) {
+      const members = await run('@toghen contexts ds;', d, { references, bind: 'chain' });
+      assert.ok(members.css.includes(`--text-body-font-family: ${expected};`), members.css);
+      const font = await run('@toghen contexts ds;', d, { references, bind: 'chain', typography: 'font' });
+      assert.ok(font.css.includes(`--text-body: 400 16px/1.5 ${expected} }`), font.css);
+    }
   });
 });

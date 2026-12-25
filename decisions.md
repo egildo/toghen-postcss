@@ -1064,3 +1064,59 @@ every context with a spelling, and the parent context no longer has to be known.
 **Older than this round, not fixed:** both lines under *Noticed, not fixed* in the entry before this one. Version 0.3.0 gives the same CSS for them, and says nothing either.
 
 **Open:** a part's style that has a letter spacing in one context only, in a group with a `letterSpacing` beside its `font`. In the other contexts the part writes `normal`, where a part that never has one gives the group's token back.
+
+## Built: two silences of `@toghen contexts`, answers 3 and 4 (24 December 2026)
+
+**Status:** built, not released. Both were under *Noticed, not fixed* in the entry of the rulings, and the owner answered *a* to both: warn.
+
+- **3a. Two modifiers that both write a token, under `references: 'var'` without `bind`.** The later block wins whole. It is warned of where the value left standing is not the one of the two contexts together. The later block can be the one of a default context. It is also said where the later one writes the token again only because what it refers to changes, as in the test document of the chains, where `high` takes the alert colour of `dark` away.
+- **4a. A token that no modifier changes alone, and two change together.** No block writes it. It is warned of under either setting. `bind: 'chain'` puts it right under `references: 'var'`, and under `'resolve'` only where no value of the token refers to a token that a modifier changes.
+
+Both are always warnings, also under `onUnresolved: 'throw'`. Each names a token and a pair of modifiers once. Where a composite has different faults in its own property and in its members, or the ruling 37 message beside one of these, each fault has its message, about different properties.
+
+**Changed with them, in the messages of ruling 37:**
+
+- **The advice under `'resolve'`** was `Use bind: 'chain'` for a token whose value refers to a token that one of its own modifiers changes. The chain is refused there. The message now names `references: 'var'` too.
+- **The advice beside `light-dark()`.** One modifier written with it refuses the chain for all, so the message says to spell it otherwise, also where the pair named is of two others. A member and a text style keep their own advice there.
+- **A `calc()`, `min()`, `max()`, `clamp()`, `round()` or `color-mix()`** equalled no value, so a text that computes to the right value was reported. The core computes it now.
+
+**Measured,** on documents made at random with two or three modifiers of two or three contexts, some with `light-dark()`, each pair of contexts compared with the value the resolver gives: about 4000 documents in a small simulation of the cascade, and 119 with two modifiers in Chromium 153. No warning named a value that was right, and the chain it names gave the right value each time, under the setting it names. The stylesheet of `@toghen/ui` is the same byte for byte, with no warning.
+
+**Not reported, known:**
+
+- What takes three modifiers to show.
+- Under `'var'`, a member of a token that is one reference to a composite, where the fault is in that composite: the composite is named.
+- A token that a later `light-dark()` modifier writes again with the text it has by default, over an earlier block. One document of about 1100 that had such a modifier.
+- With `bind: 'chain'` on, a member of a token that is one reference to a composite two modifiers change. Its line can be wrong and nothing is said. It is older than this change.
+
+## Found in review: the two silences (24 December 2026)
+
+Found on documents made at random with every type the plugin writes, each text compared in Chromium 153, and fixed:
+
+- **A `calc()` under `'resolve'`.** The core leaves the `calc()` of a number or a duration as text. That text was asked about as if it followed its references, so a stale one was not reported, ruling 37's error included.
+- **A `calc()` of a number that computes to the right value** was reported as wrong, `calc(0.5 * 2)` against `1`. The two are now compared as numbers.
+- **A colour in a string**, `{width} solid {color}`, was reported although nothing was wrong: the core writes the colour as `color(srgb …)` inside a string.
+- **Two blocks with one text.** Under `'var'` such a text was taken as right for the two together. It is not where a default context has a value of its own that hides the other modifier's. It is now reported as under `'resolve'`.
+- **Time.** Each question about a `calc()` built the whole system again: 3.3 seconds for 400 such tokens and three modifiers. It is built once for each pair of contexts now, and takes 1.4.
+
+**Left:** a string or a duration whose text has a `calc()` or a `color-mix()` that computes to the right value is still reported, since the core computes neither. And with `bind: 'chain'` under `'resolve'`, a `fontFamily` list that refers to a list of several names writes those as one quoted name. That is older than this change.
+
+## Fixed: a font family that refers to another, in a chain (25 December 2026)
+
+**Status:** built, not released. The fault is in 0.4.0, and is the last line of the entry before this one.
+
+With `bind: 'chain'` under `references: 'resolve'`, the token `["{f}", "serif"]`, where `f` is `["Foo Bar", "Inter"]`, was written `"\"Foo Bar\", Inter", serif`: one quoted name of a font that does not exist, with no warning. It is now `"Foo Bar", Inter, serif`, as without the option.
+
+- **The cause:** the chain put the CSS of `f` in the place of the reference, and that text was then quoted again as one name. It now puts the names of `f` there, and the list is quoted once.
+- **The same fault with one name:** a reference to a single name that needs quotes was quoted twice, and a double quote or a backslash in a name was escaped twice. Both are right now, in the base and in the links.
+- **Not affected:** `references: 'var'`, which writes `var(--f), serif`, and a text style or its members, which are never chained.
+
+**Measured,** on 450 documents made at random, each under both settings of `references`, with and without the chain, and with both forms of `typography`, against the commit before. Only the chain properties of font families under `'resolve'` changed. In each combination of contexts they give the value of the output without the chain, but for the case below.
+
+**Noticed, not fixed:** a list that refers to a family written as one string with a reference in it, `"{x}", serif`. Without the chain it is written as one quoted name, because lib does not split that string before it puts it in the list. The chain writes the names apart, which is right.
+
+**Not reported, known, one more (25 December 2026).** A token with no value in a context of the modifier that writes it, where the other modifier gives it one: the text at `:root` stays there, and no warning says so, as in 0.4.0. `check()` lists the token as incomplete, and `bind: 'chain'` writes the right value under `references: 'var'`.
+
+## Released: 0.4.1 (25 December 2026)
+
+The entries above marked *not released* since the last release are in this version.
