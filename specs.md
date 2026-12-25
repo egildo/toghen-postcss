@@ -811,6 +811,7 @@ test/
 ├── plugin.test.ts                # t() values, composite values, error modes, positions
 ├── precedence.test.ts            # the cascade agrees with the core on which part applies
 ├── property.test.ts              # @property with registerProperties, and reads of the property
+├── recipe.test.ts                # the guide's script for a build without PostCSS, against PostCSS followed by Lightning CSS
 ├── short-forms.test.ts           # t() and @t, strings and url(), and an at-rule's parameters
 ├── spellings.test.ts             # @toghen spellings
 └── types.test.ts                 # what valueToCss writes and refuses, each DTCG type

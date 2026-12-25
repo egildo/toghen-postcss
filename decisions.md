@@ -1229,3 +1229,28 @@ Dark points `card.border` at `line.thick`, and compact changes the colour of `li
 **Not measured:** no browser was opened. Three modifiers were tried on one document only.
 
 **Noticed, not fixed:** the pointing modifier can leave the member at the value it has by default, and the second change the composite the token had before. `x.border` is `{card.frame}`, dark points `card.frame` from `line.thin` to `line.thick`, of the same width, and compact changes the width of `line.thin`. Dark's block leaves the width of `x.border` out, compact's stays where both apply, and nothing is said. For `card.border` itself, *gives it back as by default* is said.
+
+## Ruled and built: a recipe for builds without PostCSS (25 December 2026)
+
+**Status:** built, not released.
+
+**Where it comes from.** The plan is house's `.reference/plans/workspace/plan-2026-12-25-lightningcss-plugin.md`. Its first question was what to build for a build that has no PostCSS step. Egildo ruled on 25 December 2026: "only the recipe for now".
+
+- **Built:** a guide section, *When the build has no PostCSS*, and a test that runs its script. Toghen and the mixins polyfill run on the text of each file, with PostCSS as a library, and Lightning CSS runs after. `src/` does not change.
+- **The wait of 23 November stands** for a plugin, an entry point or a package. No consumer without PostCSS is on record.
+- **Rejected for now:** a second entry, `@toghen/postcss/lightningcss`, which the plan recommended. A visitor also waits: it receives the same number for `gray.5`, `gray.50` and `gray.500`.
+
+**What the plan corrects in the findings of 23 November:**
+
+- **The regression of the visitors, #1065,** is fixed in Lightning CSS's repository since 24 November 2026, and in no release. 1.33.0 is the latest and still has it.
+- **"Nothing outside PostCSS can expand Toghen's mixins"** holds for the tools as they are, and is too strong as a reason. A visitor written for the plan expanded them on the tutorial's stylesheet, the same but for the order of declarations inside a rule. An `@apply` with a block was not solved. And the polyfill needs PostCSS as a library, not as a step of the build.
+- **Parcel's and Rspack's configurations take no visitor.** The plan of 23 November said they do. The entry of that day here does not repeat it.
+
+**What the build found,** which the plan does not have:
+
+- **Bun and Rspack rewrite `light-dark()` by default,** as Lightning CSS does at old targets. In Rspack the production minimizer does it, so `exclude` on the loader alone is not enough. Bun 1.4.5 keeps the pair under `target: 'bun'`.
+- **The hole in Vite is there under both settings of `css.transformer`,** for a Vite plugin that calls the recipe. The plan named it for `'lightningcss'` only. The two plugins listed under `css.postcss` have no hole.
+
+**Measured** with Lightning CSS 1.33.0, Bun 1.4.5, Rspack 2.3.7 (through its API, not its command line) and Vite 8.4.6, with the code of the guide and the released 0.4.2, on a small stylesheet with one import.
+
+**Not measured:** no browser was opened. Parcel and Turbopack were not run. The test runs the script only, not the code for Bun, Rspack and Vite.

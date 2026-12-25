@@ -33,6 +33,7 @@ Every example uses the running example, the document `ds` in [the example's fold
 - **Build and migration**
   - [Theme a system with a map](#theme-a-system-with-a-map)
   - [When Lightning CSS runs after the plugin](#when-lightning-css-runs-after-the-plugin)
+  - [When the build has no PostCSS](#when-the-build-has-no-postcss)
   - [Move a stylesheet off the old directives](#move-a-stylesheet-off-the-old-directives)
   - [Fail the build on a missing token](#fail-the-build-on-a-missing-token)
   - [Troubleshoot](#troubleshoot)
@@ -948,6 +949,156 @@ Vite hands `css.lightningcss` to its minifier as well. `lightningcss` is Vite's 
 **Comments are dropped**, minified or not, so the descriptions that `descriptions: 'comment'` writes do not reach the built stylesheet.
 
 Every custom property, a chain's empty flags (`--scheme--dark: ;`) and the layer order survive. Lightning CSS folds a layer order statement into the blocks that follow it, and the cascade order stays the same. `test/lightningcss.test.ts` runs the running example's outputs, a chain's flags and a `light-dark()` pair through Lightning CSS 1.33.0 and checks this.
+
+## When the build has no PostCSS
+
+Bun, Rspack and a script that calls Lightning CSS have no PostCSS step to list the plugin in. Let the build run Toghen and the mixins polyfill on the text of each CSS file, and give the result to Lightning CSS. PostCSS is still installed and still does the work, as a library that your code calls. There is no PostCSS configuration.
+
+Install what the script imports. Bun and Rspack hold their own Lightning CSS, so leave `lightningcss` out there:
+
+```sh
+pnpm add -D @toghen/postcss @toghen/lib @csstools/postcss-mixins postcss lightningcss
+```
+
+The script is two small files, since Bun and Rspack need only the first. It turns the text of one file into CSS, with the `system` of [Set up the pipeline](#set-up-the-pipeline):
+
+```javascript
+// compile.js
+import postcss from 'postcss';
+import postcssMixins from '@csstools/postcss-mixins';
+import toghenPlugin from '@toghen/postcss';
+import { system } from './tokens/system.js';
+
+const pipeline = postcss([toghenPlugin({ system }), postcssMixins()]);
+
+export async function compile(css, from) {
+  const result = await pipeline.process(css, { from });
+  for (const warning of result.warnings()) console.warn(String(warning));
+  return result.css;
+}
+```
+
+The second hands Lightning CSS each file already compiled, the imported ones too:
+
+```javascript
+// build.js
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { bundleAsync, Features } from 'lightningcss';
+import { compile } from './compile.js';
+
+const { code, warnings } = await bundleAsync({
+  filename: 'styles/app.css',
+  minify: true,
+  exclude: Features.LightDark,
+  resolver: { read: async (file) => compile(await readFile(file, 'utf8'), file) },
+});
+for (const { message, loc } of warnings) console.warn(`${loc.filename}:${loc.line}: ${message}`);
+await mkdir('dist', { recursive: true });
+await writeFile('dist/app.css', code);
+```
+
+Run it with `node build.js`. The CSS is the one that PostCSS followed by Lightning CSS writes: `test/recipe.test.ts` runs these two files and compares. `exclude` keeps `light-dark()` as written when you add `targets`, for the reason in [When Lightning CSS runs after the plugin](#when-lightning-css-runs-after-the-plugin).
+
+**In Bun**, `compile` goes in a plugin:
+
+```javascript
+// bun.build.js
+import { compile } from './compile.js';
+
+const toghen = {
+  name: 'toghen',
+  setup(build) {
+    build.onLoad({ filter: /\.css$/ }, async ({ path }) => ({
+      contents: await compile(await Bun.file(path).text(), path),
+      loader: 'css',
+    }));
+  },
+};
+
+await Bun.build({ entrypoints: ['styles/app.css'], outdir: 'dist', target: 'bun', minify: true, plugins: [toghen] });
+```
+
+Run it with `bun bun.build.js`. `target: 'bun'` is there for `light-dark()`. For a browser, which is the default, Bun rewrites each pair as Lightning CSS does, `var(--buncss-light,#fff)var(--buncss-dark,#000)`, with the same faults. So build the stylesheet on its own, apart from the scripts for the browser. Without a `light-dark()` in the CSS, leave `target` out.
+
+**In Rspack**, `compile` goes in a loader:
+
+```javascript
+// toghen-loader.js
+import { compile } from './compile.js';
+
+export default function toghenLoader(css) {
+  const done = this.async();
+  compile(css, this.resourcePath).then((out) => done(null, out), done);
+}
+```
+
+```javascript
+// rspack.config.js
+import { rspack } from '@rspack/core';
+
+const exclude = { lightDark: true };
+
+export default {
+  mode: 'production',
+  entry: './main.js',
+  module: {
+    rules: [
+      {
+        test: /\.css$/,
+        type: 'css/auto',
+        use: [{ loader: 'builtin:lightningcss-loader', options: { exclude } }, './toghen-loader.js'],
+      },
+    ],
+  },
+  optimization: {
+    minimizer: [
+      new rspack.SwcJsMinimizerRspackPlugin(),
+      new rspack.LightningCssMinimizerRspackPlugin({ minimizerOptions: { exclude } }),
+    ],
+  },
+};
+```
+
+Here `main.js` imports `styles/app.css`. The last loader in `use` runs first, so Toghen goes last. In production Rspack's minimizer rewrites `light-dark()` too, so it takes the same `exclude`. A list of minimizers replaces the default one, and so names the one for scripts as well.
+
+**In Vite, do not use the recipe.** Vite has PostCSS inside. Keep `css.transformer` at its default and list the two plugins in `vite.config.js`, with no other file:
+
+```javascript
+// vite.config.js
+import postcssMixins from '@csstools/postcss-mixins';
+import toghenPlugin from '@toghen/postcss';
+import { Features } from 'lightningcss';
+import { system } from './tokens/system.js';
+
+export default {
+  css: {
+    postcss: { plugins: [toghenPlugin({ system }), postcssMixins()] },
+    lightningcss: { exclude: Features.LightDark },
+  },
+};
+```
+
+A Vite plugin that calls `compile` misses every file that another stylesheet imports. Vite reads an `@import` from disk itself, and no plugin's `transform` sees that file. Say `app.css` imports this one:
+
+```css
+.label { color: t(text.default); background-color: t(palette.orange.100); }
+```
+
+The build ends with no error and no warning, and writes the reads as they were, the second with its number cut:
+
+```css
+.label{color:t(text.default);background-color:t(palette.orange.1)}
+```
+
+It is so with `css.transformer: 'lightningcss'` and with the default. With the configuration above, the same file gives `color:var(--text-default,#1a1a1a)`.
+
+**What the recipe does not do.** Each file is compiled alone, so:
+
+- **A layer given on an `@import` is not seen.** With `@import './tokens.css' layer(tokens);`, a bare `@toghen contexts;` in `tokens.css` is written without its sublayers `defaults`, `theme` and `density`, so a later modifier no longer wins whatever the selectors. Write the layer inside the file, `@layer tokens { @toghen contexts; }`, and import it plainly.
+- **Each file that applies a mixin needs its own `@toghen mixins;`.** Without it the `@apply` stays in the output. `build.js` prints Lightning CSS's `Unknown at rule: @apply`.
+- **There is no source map.**
+
+Measured with Lightning CSS 1.33.0, Bun 1.4.5, Rspack 2.3.7 and Vite 8.4.6.
 
 ## Move a stylesheet off the old directives
 
