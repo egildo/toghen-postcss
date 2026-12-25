@@ -16,13 +16,13 @@ node run.mjs
 
 `c8/docs.mjs` holds the synthetic resolver documents and `c8/run.mjs` runs the **built** plugin on them (`pnpm build` at the root first), nests up to three elements each setting one `modifier=context`, reads each consumer's computed value in Chromium and WebKit, and compares it with `Resolver.valueAt()`. It prints `N/M` per document, engine and output form and lists the first mismatches.
 
-To run it, copy `c8/` to a scratch folder outside the repository, install `playwright-core` there as above, and say where the repository is:
+To run it, copy `c8/` to a scratch folder outside the repository, install `playwright-core` there as above, and say where the postcss repository is:
 
 ```sh
-TOGHEN_ROOT=/path/to/Toghen node run.mjs
+TOGHEN_ROOT=/path/to/postcss node run.mjs
 ```
 
-It imports the plugin, `@toghen/lib` and `postcss` from `TOGHEN_ROOT` and `playwright-core` from the nearest `node_modules`. It is not part of `pnpm test`, because it needs browsers.
+It imports the plugin, `@toghen/lib` and `postcss` from `TOGHEN_ROOT` and `playwright-core` from the nearest `node_modules`. An engine that is not installed is printed as `UNAVAILABLE` and left out of the count. It is not part of `pnpm test`, because it needs browsers.
 
 ## Claim 9: `c9/`
 

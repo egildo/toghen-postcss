@@ -6,18 +6,18 @@
 // ancestor's context per modifier and the default for a modifier no ancestor sets. No nesting is skipped and the
 // oracle is not loosened.
 //
-// Run from a scratch copy of this folder (see ../README.md), with TOGHEN_ROOT set to the repository, built:
-//   TOGHEN_ROOT=/path/to/Toghen node run.mjs
+// Run from a scratch copy of this folder (see ../README.md), with TOGHEN_ROOT set to the postcss repository, built:
+//   TOGHEN_ROOT=/path/to/postcss node run.mjs
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, webkit, firefox } from 'playwright-core';
 import { docs } from './docs.mjs';
 
-const root = path.resolve(process.env.TOGHEN_ROOT ?? new URL('../../..', import.meta.url).pathname);
+const root = path.resolve(process.env.TOGHEN_ROOT ?? fileURLToPath(new URL('../..', import.meta.url)));
 const load = (file) => import(pathToFileURL(path.join(root, file)).href);
-const { Resolver, cssPropertyName } = await load('toghen-lib/dist/index.js');
-const { default: toghenPlugin } = await load('toghen-postcss/dist/index.js');
-const { default: postcss } = await load('toghen-postcss/node_modules/postcss/lib/postcss.mjs');
+const { Resolver, cssPropertyName } = await load('node_modules/@toghen/lib/dist/index.js');
+const { default: toghenPlugin } = await load('dist/index.js');
+const { default: postcss } = await load('node_modules/postcss/lib/postcss.mjs');
 
 const MEDIA = '@media (prefers-color-scheme: dark)';
 // layered: the tokens in a `tokens` layer, consumers outside it. flat: no layer. The media forms spell the context
@@ -63,7 +63,7 @@ async function build(doc, form) {
   }
   const resolver = new Resolver(document);
   const system = resolver.resolveContextsToDesignSystem();
-  // `prop` reads the head; the consumers through the token layer are written by the plugin from `toghen()`.
+  // `prop` reads the head; the other consumers are written by the plugin from `toghen()`.
   const prop = (k) => (k.kind === 'length' ? 'padding-left' : 'color');
   const consumers = doc.consumers.map((k, i) => ({ ...k, i, prop: prop(k) }));
   const sheet =
@@ -76,10 +76,10 @@ async function build(doc, form) {
       .filter((k) => !k.plain)
       .map((k) => `.t${k.i} { ${k.prop}: toghen(ds.${k.path}); }`)
       .join('\n');
-  const out = await postcss([
-    toghenPlugin({ system, references: 'var', bind: 'chain', tokenLayer: 'tokens', onUnresolved: 'throw' }),
-  ]).process(sheet, { from: undefined });
-  const modifiers = system.getCollection('ds').getModifiers();
+  const out = await postcss([toghenPlugin({ system, references: 'var', bind: 'chain', onUnresolved: 'throw' })]).process(sheet, {
+    from: undefined,
+  });
+  const modifiers = resolver.getModifiers();
   const media = new Set(form.media ? ['scheme'] : []);
   const pairs = modifiers.filter((m) => !media.has(m.name)).flatMap((m) => m.contexts.map((c) => [m.name, c]));
   const cases = nestings(pairs);
@@ -148,7 +148,7 @@ async function measure(page, b, scheme) {
       const k = b.consumers[j];
       for (const [how, v] of [
         ['var()', r.p],
-        ['tokenLayer', r.t],
+        ['toghen()', r.t],
       ]) {
         if (v === undefined) continue;
         readings++;
@@ -174,7 +174,8 @@ for (const [name, doc] of Object.entries(docs)) {
 }
 for (const { name, form, b } of built) if (form.name === 'layered') console.log(`-- ${name}: warnings ${JSON.stringify(b.warnings)}`);
 
-let failed = 0;
+let failed = 0,
+  engines = 0;
 for (const [engineName, engine] of Object.entries({ chromium, webkit, firefox })) {
   let browser;
   try {
@@ -183,6 +184,7 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit, firefox })
     console.log(`== ${engineName} UNAVAILABLE ${e.message.split('\n')[0]}`);
     continue;
   }
+  engines++;
   console.log(`== ${engineName} ${browser.version()}`);
   for (const { name, form, b } of built) {
     const total = { ok: 0, total: 0, good: 0, readings: 0, bad: [] };
@@ -201,4 +203,10 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit, firefox })
   }
   await browser.close();
 }
-console.log(failed === 0 ? 'ALL MATCH' : `${failed} document/form/engine rows with mismatches`);
+console.log(
+  engines === 0
+    ? 'NOTHING MEASURED: no browser started'
+    : failed === 0
+      ? 'ALL MATCH'
+      : `${failed} document/form/engine rows with mismatches`,
+);

@@ -4,6 +4,8 @@ Playwright 1.63.0 (`playwright-core`, installed in a scratch folder, see README.
 
 Engines: **Chromium 153.0.8010.12** and **WebKit 26.6** (Playwright's build, not Safari). Firefox is not installed in the Playwright cache (not downloaded), so it is **not measured**. Both engines gave identical results for every claim, in `colorScheme` light and dark (differences are noted per claim). The script reads values with `getComputedStyle`.
 
+The claims were measured on different dates, and their text names an option (`tokenLayer`, claims 1 and 8), a selector (`:toghen()`, claim 4) and passages of the reference and the specs (claim 8) that have since gone. The CSS facts do not depend on them.
+
 | # | Claim | Result | Fixture |
 |---|---|---|---|
 | 1 | Nested sublayer order beats specificity; unlayered beats layers | PASS | c1.html |
@@ -96,7 +98,7 @@ The reference's worked example is unaffected (its default context defines nothin
 
 - Firefox.
 - Safari proper (Playwright's WebKit is not Safari).
-- A minifier (the empty-value hazard of `--m--c: ;` is documented, not measured).
+- A minifier (the empty-value hazard of `--m--c: ;` is documented, not measured). Since checked as text, not in a browser, for Lightning CSS 1.33.0, which keeps the empty value: [test/lightningcss.test.ts](../test/lightningcss.test.ts).
 - Consumers that read a member of a composite.
 
 Output of the run, verbatim (per document and form: nestings that matched, and consumer readings that matched, over both page colour schemes):
@@ -179,7 +181,7 @@ Consumer `background-color` (`var(--color-bg, #fff)`), at the root and inside ea
 
 The consumer's `color` (`t(color.text)`) follows the same pattern: `#1a1a1a` or `#e6e6e6` where the background is white or black. On lowered-no-scheme it is the inherited text colour, `rgb(0, 0, 0)` on a light page and `rgb(255, 255, 255)` on a dark one, never the token's. Chromium and WebKit gave **identical** readings.
 
-Meaning: the browser half of the specs' derivation holds. Lowered, the pair is decided where the token is declared, the root, and a subtree that sets `color-scheme` inherits the root's side. Where the lowered sheet declares no `color-scheme`, the property is two colours side by side, invalid at computed-value time wherever it is read: a background is transparent, a text colour is inherited, and the `var()` fallback is not used, because the property is defined. The native form switches on every subtree in both engines, as claim 5 found. Lightning CSS's `exclude: Features.LightDark` leaves `light-dark()` as written, so a page lowered with it reads as the native rows.
+Meaning: a browser confirms what the lowered text suggests; what to do about it is in the guide, [When Lightning CSS runs after the plugin](../guide.md#when-lightning-css-runs-after-the-plugin). Lowered, the pair is decided where the token is declared, the root, and a subtree that sets `color-scheme` inherits the root's side. Where the lowered sheet declares no `color-scheme`, the property is two colours side by side, invalid at computed-value time wherever it is read: a background is transparent, a text colour is inherited, and the `var()` fallback is not used, because the property is defined. The native form switches on every subtree in both engines, as claim 5 found. Lightning CSS's `exclude: Features.LightDark` leaves `light-dark()` as written, so a page lowered with it reads as the native rows.
 
 Output of the run (the `c9` lines), verbatim:
 
