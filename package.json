@@ -1,6 +1,6 @@
 {
   "name": "@toghen/postcss",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "PostCSS plugin for resolving Toghen design tokens in CSS",
   "type": "module",
   "main": "dist/index.js",
@@ -41,7 +41,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
     "@csstools/postcss-mixins": "1.1.0",
-    "@toghen/lib": "^0.4.1",
+    "@toghen/lib": "^0.4.2",
     "@types/node": "^24.1.0",
     "lightningcss": "1.33.0",
     "postcss": "^8.5.6",

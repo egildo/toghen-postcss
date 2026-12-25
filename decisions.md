@@ -1171,3 +1171,7 @@ The entries above marked *not released* since the last release are in this versi
 **The two noticed faults of a token with no value by default have one cause.** They are the text style that can be wrong with nothing said, and the false alarm on a font family. The first happens without the chain too, under `'resolve'` with `typography: 'font'`. The comparison with the resolver asks for the token's type in the default context only, where it has none, so the value is spelled without its type. Asking in every context cured both in a trial. It is not in this change.
 
 **Noticed, not fixed:** with a modifier written with `light-dark()`, under `'var'`, a token can be wrong and nothing is said. The two sides have one text there, so the token has no pair, and a block of the second modifier wins with another. It was so before this round, and all the tokens in the cases looked at had a value in every context.
+
+## Released: 0.4.2 (25 December 2026)
+
+The entries of 25 December 2026 above that no earlier release holds are in this version.
