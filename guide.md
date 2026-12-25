@@ -960,6 +960,8 @@ Install what the script imports. Bun and Rspack hold their own Lightning CSS, so
 pnpm add -D @toghen/postcss @toghen/lib @csstools/postcss-mixins postcss lightningcss
 ```
 
+Set `"type": "module"` in your `package.json`, which `pnpm init` may leave out. Without it Rspack cannot load the files below, and stops with `ERR_REQUIRE_ASYNC_MODULE`.
+
 The script is two small files, since Bun and Rspack need only the first. It turns the text of one file into CSS, with the `system` of [Set up the pipeline](#set-up-the-pipeline):
 
 ```javascript
@@ -1036,30 +1038,22 @@ export default function toghenLoader(css) {
 // rspack.config.js
 import { rspack } from '@rspack/core';
 
-const exclude = { lightDark: true };
-
 export default {
   mode: 'production',
   entry: './main.js',
   module: {
-    rules: [
-      {
-        test: /\.css$/,
-        type: 'css/auto',
-        use: [{ loader: 'builtin:lightningcss-loader', options: { exclude } }, './toghen-loader.js'],
-      },
-    ],
+    rules: [{ test: /\.css$/, type: 'css/auto', use: ['./toghen-loader.js'] }],
   },
   optimization: {
     minimizer: [
       new rspack.SwcJsMinimizerRspackPlugin(),
-      new rspack.LightningCssMinimizerRspackPlugin({ minimizerOptions: { exclude } }),
+      new rspack.LightningCssMinimizerRspackPlugin({ minimizerOptions: { exclude: { lightDark: true } } }),
     ],
   },
 };
 ```
 
-Here `main.js` imports `styles/app.css`. The last loader in `use` runs first, so Toghen goes last. In production Rspack's minimizer rewrites `light-dark()` too, so it takes the same `exclude`. A list of minimizers replaces the default one, and so names the one for scripts as well.
+Here `main.js` imports `styles/app.css`. In production Rspack minifies the CSS with Lightning CSS, which rewrites `light-dark()` unless `exclude` is there. A list of minimizers replaces the default one, and so names the one for scripts as well. If your rule has `builtin:lightningcss-loader` too, list it before Toghen's loader, since the last one in `use` runs first, and give its `options` the same `exclude`.
 
 **In Vite, do not use the recipe.** Vite has PostCSS inside. Keep `css.transformer` at its default and list the two plugins in `vite.config.js`, with no other file:
 

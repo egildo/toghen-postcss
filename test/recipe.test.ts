@@ -5,7 +5,7 @@
 
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -43,7 +43,10 @@ it("the guide's script writes what PostCSS followed by Lightning CSS writes", as
     example.sets.base.sources.push({ palette: { orange: { 100: orange } } });
     writeFileSync(resolver, JSON.stringify(example));
 
-    const label = '.label { color: t(palette.orange.100); background: light-dark(#fff, #000); }\n';
+    const label =
+      '.label { color: t(palette.orange.100); background: light-dark(#fff, #000); }\n' +
+      // A token and a mixin that are not there: one warning from each half of the script.
+      '.wrong { color: t(no.such); @apply --none; }\n';
     mkdirSync(join(dir, 'styles'));
     writeFileSync(join(dir, 'styles/label.css'), label);
     writeFileSync(join(dir, 'styles/app.css'), `@import './label.css';\n${SHEET}`);
@@ -70,7 +73,11 @@ export const system = new Resolver(document).resolveContextsToDesignSystem();
       [build.replace('minify: true,', `minify: true, targets: { safari: ${safari} },`), { targets: { safari } }],
     ] as const) {
       writeFileSync(join(dir, 'build.js'), script);
-      execFileSync(process.execPath, ['--import', import.meta.resolve('tsx/esm'), 'build.js'], { cwd: dir });
+      const args = ['--import', import.meta.resolve('tsx/esm'), 'build.js'];
+      const { status, stderr } = spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8' });
+      assert.equal(status, 0, stderr);
+      assert.match(stderr, /label\.css:2:\d+: .*Cannot resolve token "ds\.no\.such"/);
+      assert.match(stderr, /label\.css:2: Unknown at rule: @apply/);
       const expected = transform({ filename: 'app.css', code: Buffer.from(css), minify: true, exclude: Features.LightDark, ...setting });
       const written = readFileSync(join(dir, 'dist/app.css'), 'utf8');
       assert.equal(written, Buffer.from(expected.code).toString());
