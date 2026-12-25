@@ -51,7 +51,7 @@ The packages need Node 24 or later, and are ESM only.
 
 The sign of a second copy is the name of an error class in the message of a missing token, `Cannot resolve token "ds.nothing.color": PathNotFoundError: …`. `pnpm why @toghen/lib` lists the copies.
 
-To use a commit not yet released, install both from their repositories by git URL, `git+https://codeberg.org/Toghen/postcss.git#main` and `git+https://codeberg.org/Toghen/lib.git#main`, as the [guide of `@toghen/lib`](https://codeberg.org/Toghen/lib/src/branch/main/guide.md#from-the-repository) shows, allowing both builds.
+To use a commit not yet released, install both from their repositories by git URL, `git+https://codeberg.org/Toghen/postcss.git#main` and `git+https://codeberg.org/Toghen/lib.git#main`, as the [guide of `@toghen/lib`](https://codeberg.org/Toghen/lib/src/branch/main/guide.md#from-the-repository) shows. Allow both builds there: the setting differs between pnpm 10 and pnpm 11 or later.
 
 List the plugins in one pipeline, in this order:
 
