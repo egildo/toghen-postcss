@@ -121,6 +121,102 @@ The default context gets no block when the document gives it no selector, becaus
 
 It is off by default. A registered property always has an initial value, so a `var()` fallback never applies to it. Chain links and flags are never registered, and neither are font families, shadows, typography tokens or `rem` and `em` dimensions.
 
+## Read one token in a rule
+
+`t()` is the short form of `toghen()`, and the [reference](./reference.md) gives both. A read is written as the token's custom property, with the default's value as fallback:
+
+```css
+.label {
+    color: t(text.default);
+    background-color: t(surface.raised as value);
+    border-color: t(surface.accent, theme=dark);
+    font-size: t(type.label.fontSize);
+}
+```
+
+```css
+.label {
+    color: var(--text-default, #1a1a1a);
+    background-color: #ffffff;
+    border-color: #5c9bff;
+    font-size: var(--type-label-font-size, 0.875rem);
+}
+```
+
+| Form | Written as |
+|---|---|
+| `t(text.default)` | `var(--text-default, #1a1a1a)`: the property, with the default's value |
+| `t(surface.raised as value)` | the literal, `#ffffff` |
+| `t(surface.accent, theme=dark)` | the literal of that context |
+| `t(type.label.fontSize)` | a member of a composite, as the `var()` of its own property |
+
+The fallback is the token's value as the [`references`](./reference.md#references) option writes it: the literal by default, and under `references: 'var'` the `var()` of the token it refers to, so `t(hue.soft.bg)` is `var(--hue-soft-bg, var(--palette-orange-100))`. A read of a group that `@toghen contexts` does not declare then still follows the palette and its theme. A token that a part changes is read through the component's local property first, as in its mixin: `t(button.backgroundColor)` is `var(--_button-background-color, var(--button-background-color, #ffffff))`, so a rule you write inside the component follows its parts.
+
+A part gives a border whole, so only a read of the whole border follows it. With a border in `button` and a thicker one in `button.hover`, `t(button.border.width)` stays at the width at rest, and the build warns. Read `t(button.border)`, or give the width a token of its own, `borderWidth`, in the group and in the part. If you want the width at rest, write `t(button.border.width as value)`.
+
+In `@property` and `@font-face`, `t()` writes the value, since CSS allows no `var()` there.
+
+## Write a text style
+
+A typography token is one mixin. Under the default option, `block`, the mixin holds longhands. Under `typography: 'font'`, it holds the shorthand. With `@toghen mixins;` above it, a rule that applies the token gets these:
+
+```css
+.label {
+    @apply --type-label;
+}
+```
+
+```css
+@mixin --type-label {
+    font-family: var(--type-label-font-family, Inter, "Helvetica Neue", sans-serif);
+    font-size: var(--type-label-font-size, 0.875rem);
+    font-weight: var(--type-label-font-weight, 500);
+    line-height: var(--type-label-line-height, 1.25)
+}
+```
+
+```css
+.label {
+    font-family: var(--type-label-font-family, Inter, "Helvetica Neue", sans-serif);
+    font-size: var(--type-label-font-size, 0.875rem);
+    font-weight: var(--type-label-font-weight, 500);
+    line-height: var(--type-label-line-height, 1.25)
+}
+```
+
+With `typography: 'font'`, the token is one custom property, `--type-label`, and the mixin writes the shorthand:
+
+```css
+@mixin --type-label {
+    font: var(--type-label, 500 0.875rem/1.25 Inter, "Helvetica Neue", sans-serif)
+}
+```
+
+```css
+.label {
+    font: var(--type-label, 500 0.875rem/1.25 Inter, "Helvetica Neue", sans-serif)
+}
+```
+
+A group with a typography key, such as `button.font`, writes the same choice. The longhands under `block`:
+
+```css
+    font-family: var(--button-font-font-family, Inter, "Helvetica Neue", sans-serif);
+    font-size: var(--button-font-font-size, 0.875rem);
+    font-weight: var(--button-font-font-weight, 500);
+    line-height: var(--button-font-line-height, 1.25);
+```
+
+The shorthand under `font`:
+
+```css
+    font: var(--button-font, 500 0.875rem/1.25 Inter, "Helvetica Neue", sans-serif);
+```
+
+The shorthand cannot carry some members, such as letter spacing. Those are written beside it.
+
+A text style is one whole value. If `button.font` has a letter spacing and `button.hover.font` has none, the letter spacing goes back to `normal` on hover, and the same holds for a style that a context gives. To keep the spacing, state it in the second style too.
+
 ## Write the mixins
 
 Write `@toghen mixins;` at the top of the stylesheet, outside every rule and layer. A mixin has no place in the cascade, and the polyfill ignores one in a layer, so the directive is refused inside either.
@@ -525,138 +621,6 @@ A theme spelled as a media query lets only the operating system choose. For two 
 
 `light-dark()` follows the used `color-scheme`, which the app sets on any element. `:root { color-scheme: light dark; }` follows the system; `color-scheme: light` or `color-scheme: dark` on any element chooses for that element and its descendants. The plugin writes no `color-scheme`, and without one the light side shows. Only colours can be paired, and no mixin or spelling is written for the modifier (a comment says so). One `color-scheme` moves every modifier spelled this way, so a colour that two of them change is paired from both light and both dark. A media-query spelling remains the choice for browsers older than 2024, which do not know `light-dark()`.
 
-## When Lightning CSS runs after the plugin
-
-Lightning CSS often runs after PostCSS without being asked for. Vite 8 minifies a production build's CSS with it by default, and Parcel, Turbopack and Tailwind's optimise step run it too. It keeps what the plugin writes, except the `light-dark()` pairs and the comments. It must never see a stylesheet before the plugin does.
-
-**List the plugin before anything that runs Lightning CSS**, a PostCSS plugin such as Tailwind's included. Lightning CSS reads a number after a dot as a number, so it prints `t(palette.orange.100)` as `t(palette.orange.1)` and `t(elevation.raised.0.color)` as `t(elevation.raised0.color)`. The plugin then reports a token that is not found, or reads another token that has the new path. Vite's `css.transformer: 'lightningcss'` runs no PostCSS at all, so keep its default, `'postcss'`.
-
-**Exclude the lowering of `light-dark()`.** Vite 8's default targets (`baseline-widely-available`: Chrome 111, Firefox 114, Safari 16.4) are older than `light-dark()`, and at such targets Lightning CSS rewrites each pair:
-
-```css
-:root{--color-bg:var(--lightningcss-light,#fff)var(--lightningcss-dark,#000)}
-```
-
-It declares the two flags only beside a `color-scheme` in the stylesheet it processes, and the plugin writes none. Measured in Chromium and WebKit (claim 9 in the [measurements](./measurements/RESULTS.md)):
-
-- With no `color-scheme` in that stylesheet, the property is two colours side by side, invalid wherever it is read. A background is transparent and a text colour is inherited, even where the app sets `color-scheme` in another stylesheet.
-- With one, the pair is decided where the token is declared, the root. A subtree that sets its own `color-scheme` keeps the root's side.
-
-Exclude the feature, and the pairs reach the browser as the plugin wrote them:
-
-```javascript
-// vite.config.js
-import { Features } from 'lightningcss';
-
-export default {
-  css: { lightningcss: { exclude: Features.LightDark } },
-};
-```
-
-Vite hands `css.lightningcss` to its minifier as well. `lightningcss` is Vite's own dependency, so add it to your dev dependencies to import `Features`. A direct `transform()` call takes the same `exclude`. Excluded, `light-dark()` works only in the browsers that know it. For older ones, spell the modifier as a media query.
-
-**Use Lightning CSS 1.33.0 or later where an `@apply` reaches it.** The polyfill's `preserve: true` keeps each `@apply` beside its expansion. Lightning CSS 1.32.0 moved an `@apply` out of its rule when it flattened nesting, and 1.33.0 keeps it in place. Vite 8.3.8 depends on `lightningcss` ^1.33.0. The mixins themselves are expanded by then, since the polyfill runs in PostCSS first.
-
-**Comments are dropped**, minified or not, so the descriptions that `descriptions: 'comment'` writes do not reach the built stylesheet.
-
-Every custom property, a chain's empty flags (`--scheme--dark: ;`) and the layer order survive. Lightning CSS folds a layer order statement into the blocks that follow it, and the cascade order stays the same. `test/lightningcss.test.ts` runs every output of this guide through Lightning CSS 1.33.0 and checks this.
-
-## Read one token in a rule
-
-`t()` is the short form of `toghen()`, and the [reference](./reference.md) gives both. A read is written as the token's custom property, with the default's value as fallback:
-
-```css
-.label {
-    color: t(text.default);
-    background-color: t(surface.raised as value);
-    border-color: t(surface.accent, theme=dark);
-    font-size: t(type.label.fontSize);
-}
-```
-
-```css
-.label {
-    color: var(--text-default, #1a1a1a);
-    background-color: #ffffff;
-    border-color: #5c9bff;
-    font-size: var(--type-label-font-size, 0.875rem);
-}
-```
-
-| Form | Written as |
-|---|---|
-| `t(text.default)` | `var(--text-default, #1a1a1a)`: the property, with the default's value |
-| `t(surface.raised as value)` | the literal, `#ffffff` |
-| `t(surface.accent, theme=dark)` | the literal of that context |
-| `t(type.label.fontSize)` | a member of a composite, as the `var()` of its own property |
-
-The fallback is the token's value as the [`references`](./reference.md#references) option writes it: the literal by default, and under `references: 'var'` the `var()` of the token it refers to, so `t(hue.soft.bg)` is `var(--hue-soft-bg, var(--palette-orange-100))`. A read of a group that `@toghen contexts` does not declare then still follows the palette and its theme. A token that a part changes is read through the component's local property first, as in its mixin: `t(button.backgroundColor)` is `var(--_button-background-color, var(--button-background-color, #ffffff))`, so a rule you write inside the component follows its parts.
-
-A part gives a border whole, so only a read of the whole border follows it. With a border in `button` and a thicker one in `button.hover`, `t(button.border.width)` stays at the width at rest, and the build warns. Read `t(button.border)`, or give the width a token of its own, `borderWidth`, in the group and in the part. If you want the width at rest, write `t(button.border.width as value)`.
-
-In `@property` and `@font-face`, `t()` writes the value, since CSS allows no `var()` there.
-
-## Write a text style
-
-A typography token is one mixin. Under the default option, `block`, the mixin holds longhands. Under `typography: 'font'`, it holds the shorthand. With `@toghen mixins;` above it, a rule that applies the token gets these:
-
-```css
-.label {
-    @apply --type-label;
-}
-```
-
-```css
-@mixin --type-label {
-    font-family: var(--type-label-font-family, Inter, "Helvetica Neue", sans-serif);
-    font-size: var(--type-label-font-size, 0.875rem);
-    font-weight: var(--type-label-font-weight, 500);
-    line-height: var(--type-label-line-height, 1.25)
-}
-```
-
-```css
-.label {
-    font-family: var(--type-label-font-family, Inter, "Helvetica Neue", sans-serif);
-    font-size: var(--type-label-font-size, 0.875rem);
-    font-weight: var(--type-label-font-weight, 500);
-    line-height: var(--type-label-line-height, 1.25)
-}
-```
-
-With `typography: 'font'`, the token is one custom property, `--type-label`, and the mixin writes the shorthand:
-
-```css
-@mixin --type-label {
-    font: var(--type-label, 500 0.875rem/1.25 Inter, "Helvetica Neue", sans-serif)
-}
-```
-
-```css
-.label {
-    font: var(--type-label, 500 0.875rem/1.25 Inter, "Helvetica Neue", sans-serif)
-}
-```
-
-A group with a typography key, such as `button.font`, writes the same choice. The longhands under `block`:
-
-```css
-    font-family: var(--button-font-font-family, Inter, "Helvetica Neue", sans-serif);
-    font-size: var(--button-font-font-size, 0.875rem);
-    font-weight: var(--button-font-font-weight, 500);
-    line-height: var(--button-font-line-height, 1.25);
-```
-
-The shorthand under `font`:
-
-```css
-    font: var(--button-font, 500 0.875rem/1.25 Inter, "Helvetica Neue", sans-serif);
-```
-
-The shorthand cannot carry some members, such as letter spacing. Those are written beside it.
-
-A text style is one whole value. If `button.font` has a letter spacing and `button.hover.font` has none, the letter spacing goes back to `normal` on hover, and the same holds for a style that a context gives. To keep the spacing, state it in the second style too.
-
 ## Keep tiers as var() links
 
 By default a reference is followed to its end, so every tier comes out as the same literal. With `references: 'var'`, each tier points at the tier below:
@@ -857,6 +821,42 @@ await stylesheet('dist/app.warm.css', JSON.parse(await read('tokens/warm.overrid
 A bundler does the same with two entry points, each with its own PostCSS configuration and its own system.
 
 What changes is the values. The warm file has another `surface.accent`, `#e6661a` for `#1a66e6`. Its custom property moves in the defaults and in the light theme. So does every token that refers to it, such as `--button-primary-background-color`, and so does every fallback that reads one of those tokens in a mixin. What does not change is the shape: every rule, every mixin, every selector and every property name is the same in both stylesheets. A component written against one theme works against the other. The dark theme still applies on top, from its own file, which the map leaves alone. The library's guide explains [the map](https://codeberg.org/Toghen/lib/src/branch/main/guide.md#theme-a-system-with-a-map).
+
+## When Lightning CSS runs after the plugin
+
+Lightning CSS often runs after PostCSS without being asked for. Vite 8 minifies a production build's CSS with it by default, and Parcel, Turbopack and Tailwind's optimise step run it too. It keeps what the plugin writes, except the `light-dark()` pairs and the comments. It must never see a stylesheet before the plugin does.
+
+**List the plugin before anything that runs Lightning CSS**, a PostCSS plugin such as Tailwind's included. Lightning CSS reads a number after a dot as a number, so it prints `t(palette.orange.100)` as `t(palette.orange.1)` and `t(elevation.raised.0.color)` as `t(elevation.raised0.color)`. The plugin then reports a token that is not found, or reads another token that has the new path. Vite's `css.transformer: 'lightningcss'` runs no PostCSS at all, so keep its default, `'postcss'`.
+
+**Exclude the lowering of `light-dark()`.** Vite 8's default targets (`baseline-widely-available`: Chrome 111, Firefox 114, Safari 16.4) are older than `light-dark()`, and at such targets Lightning CSS rewrites each pair:
+
+```css
+:root{--color-bg:var(--lightningcss-light,#fff)var(--lightningcss-dark,#000)}
+```
+
+It declares the two flags only beside a `color-scheme` in the stylesheet it processes, and the plugin writes none. Measured in Chromium and WebKit (claim 9 in the [measurements](./measurements/RESULTS.md)):
+
+- With no `color-scheme` in that stylesheet, the property is two colours side by side, invalid wherever it is read. A background is transparent and a text colour is inherited, even where the app sets `color-scheme` in another stylesheet.
+- With one, the pair is decided where the token is declared, the root. A subtree that sets its own `color-scheme` keeps the root's side.
+
+Exclude the feature, and the pairs reach the browser as the plugin wrote them:
+
+```javascript
+// vite.config.js
+import { Features } from 'lightningcss';
+
+export default {
+  css: { lightningcss: { exclude: Features.LightDark } },
+};
+```
+
+Vite hands `css.lightningcss` to its minifier as well. `lightningcss` is Vite's own dependency, so add it to your dev dependencies to import `Features`. A direct `transform()` call takes the same `exclude`. Excluded, `light-dark()` works only in the browsers that know it. For older ones, spell the modifier as a media query.
+
+**Use Lightning CSS 1.33.0 or later where an `@apply` reaches it.** The polyfill's `preserve: true` keeps each `@apply` beside its expansion. Lightning CSS 1.32.0 moved an `@apply` out of its rule when it flattened nesting, and 1.33.0 keeps it in place. Vite 8.3.8 depends on `lightningcss` ^1.33.0. The mixins themselves are expanded by then, since the polyfill runs in PostCSS first.
+
+**Comments are dropped**, minified or not, so the descriptions that `descriptions: 'comment'` writes do not reach the built stylesheet.
+
+Every custom property, a chain's empty flags (`--scheme--dark: ;`) and the layer order survive. Lightning CSS folds a layer order statement into the blocks that follow it, and the cascade order stays the same. `test/lightningcss.test.ts` runs every output of this guide through Lightning CSS 1.33.0 and checks this.
 
 ## Move a stylesheet off the old directives
 
