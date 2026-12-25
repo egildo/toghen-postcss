@@ -267,7 +267,7 @@ Beside tokens, types and descriptions, the plugin reads the `css` member of `$ex
 
 ### `css.write`
 
-`$extensions["com.toghen"].css.write: false` on a token keeps it out of its group's mixin: the mixin does not write it as a declaration, `@toghen declare` still declares its custom property, and `t(path)` reads it as before. For a key that is a CSS property used for something else (a token keyed `scale`, read by hand for `transform: scale(…)`). A part token with no [twin](https://codeberg.org/Toghen/lib/src/branch/main/model.md#glossary) and `write: false` is not set directly either. A key that is not a property at all goes in a subgroup instead.
+`$extensions["com.toghen"].css.write: false` on a token keeps it out of its group's mixin: the mixin does not write it as a declaration, `@toghen declare` still declares its custom property, and `t(path)` reads it as before. For a key that is a CSS property used for something else (a token keyed `scale`, read by hand for `transform: scale(…)`). A part token with no [twin](https://codeberg.org/Toghen/lib/src/branch/main/model.md#glossary) and `write: false` is not set directly either. A key that is not a property at all goes in a subgroup instead: left directly in the group, it leaves the group without a mixin, and the build does not say so.
 
 ---
 
