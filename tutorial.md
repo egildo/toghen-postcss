@@ -15,7 +15,7 @@ pnpm add -D @toghen/postcss @toghen/lib @csstools/postcss-mixins postcss postcss
 npm pkg set type=module
 ```
 
-The second command sets `"type": "module"` in your `package.json`, because the two scripts you write next are ES modules. The first is the PostCSS configuration. Toghen comes before the polyfill, which needs its mixins.
+You write two scripts next, both ES modules, so the second command sets `"type": "module"` in your `package.json`. One is the PostCSS configuration, `postcss.config.js`. Toghen comes before the polyfill in it, since the polyfill needs the mixins that Toghen writes.
 
 ```js
 // postcss.config.js
@@ -139,7 +139,9 @@ Put `@toghen mixins;` at the top of the stylesheet, outside any layer. A mixin h
 @toghen mixins;
 ```
 
-Toghen writes one `@mixin` per group, named after the group's path. The `@contents` line in a group's mixin is where a block given to `@apply` lands, between the group's declarations and its parts; the [guide](./guide.md#place-a-declaration-between-the-rest-and-the-parts) shows it. The polyfill reads these definitions and removes them, so you do not find them in `dist/app.css`. This is what Toghen hands to it:
+Toghen writes one `@mixin` for each group whose tokens are named as CSS properties, such as `backgroundColor`, and names it after the group's path. It also writes one for each text style and one for each context. The `@contents` line in a group's mixin is where a block given to `@apply` lands, between the group's declarations and its parts; the [guide](./guide.md#place-a-declaration-between-the-rest-and-the-parts) shows it.
+
+The polyfill reads these definitions and removes them, so you do not find them in `dist/app.css`. This is what Toghen hands to it:
 
 ```css
 @mixin --type-label {
@@ -256,7 +258,7 @@ Open the page in a browser. In the dark section the button's background changes 
 
 ## 7. Add the hover part
 
-The vocabulary lists the parts a component can have, by axis: a kind of choice, such as its state. Replace the content of `tokens/tutorial/vocabulary.start.tokens.json` with the vocabulary below. It has one axis, `state`, with one value, `hover`. The value's spelling, the selector `:hover`, says when the part applies.
+The vocabulary lists the parts a component can have, grouped by axis. An axis is one way in which a component varies, such as its state. Replace the content of `tokens/tutorial/vocabulary.start.tokens.json` with the vocabulary below. It has one axis, `state`, with one value, `hover`. The value's spelling, the selector `:hover`, says when the part applies.
 
 ```json
 {
