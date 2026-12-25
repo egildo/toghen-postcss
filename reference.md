@@ -235,9 +235,9 @@ A link is conditional when one of its values refers to a token that another modi
 | Link, `--surface-stripe--theme` | The blocks of its own modifier; the defaults too, when the default context gives a value | The value that context gives, or `initial` where it gives none |
 | Conditional link | Wherever the head is | Its guarded steps, one the fallback of the other |
 | Guarded step, `--surface-stripe--theme--dark` | Beside its conditional link | The flag, then the context's value. A literal value is guarded too |
-| Flag, `--theme--dark` | The blocks of its modifier; the defaults too, when a conditional link has a value in the default context | Empty in the block of its own context, `initial` in the others |
+| Flag, `--theme--dark` | The blocks of its modifier. The default context's flag stands in the defaults too, when a conditional link has a value in that context | Empty in the block of its own context, `initial` in the others |
 
-A head has no value after the last link where that link's modifier gives the token a value in every context: nothing falls through it.
+A head has no value after the last link in two cases: where that link's modifier gives the token a value in every context, so nothing falls through it, and where the token has no value without the links, which is [warned of](#messages-for-chains).
 
 A chain of plain links, with its whole output, is in the guide, under [Make a token follow two modifiers](./guide.md#make-a-token-follow-two-modifiers). This is a conditional one: `surface.stripe` is `{surface.accent}` under `theme=dark` and a literal otherwise, and density changes `surface.accent`. The block of the dark theme is:
 
@@ -351,7 +351,7 @@ A modifier with a `lightDark` member in its CSS spelling (see [lib's `getLightDa
 - **A value in one context only** makes no pair. In the default context it is written plain, as a block would leave it; in the other it is [reported](#messages-for-contexts).
 - **Only colours** can be paired. Anything else the modifier varies is reported, and nothing is written for the modifier.
 - **`color-scheme`** is not written: the app sets it, and without one the light side shows.
-- **The description**, under `descriptions: 'comment'`, is written before the first pair.
+- **The modifier's description**, under `descriptions: 'comment'`, is written before the first pair.
 - **The layer order statement** still names the modifier, in its place.
 - **Another modifier's block** must not vary a token that this one varies: that is reported.
 - **`bind: 'chain'`** is refused with it.
@@ -363,7 +363,7 @@ Some build tools lower `light-dark()` for older browsers, and a subtree's `color
 
 What the two blocks give where both apply depends on [`references`](#references):
 
-| `references` | Where two modifiers change one property |
+| `references` | What comes out |
 |---|---|
 | `'resolve'` | The later block's value wins whole, and the plugin warns of it |
 | `'var'`, a token made of references that are the same in every context | The browser combines the two |
@@ -654,7 +654,7 @@ No CSS serialisation for a value of shape <keys>. Composite types the core resol
 | `Cannot write '<token>' with light-dark() for modifier '<modifier>': it has a value in context '<context>' only, and light-dark() takes one for each side. Give it a value in '<other>' too, or write the modifier with a selector or an at-rule.` | A token of a modifier written with `light-dark()` has a value only in the context that is not the default, so the defaults cannot hold it. The token is left out; the other pairs are written. | Give the token a value in the other context, or spell the modifier with a selector or an at-rule. |
 | `Cannot write modifier '<modifier>' beside '<paired>': both vary '<token>', and the block of '<modifier>' would replace the light-dark() pair of '<paired>' with a plain value. Spell one of them with a selector or an at-rule, or vary different tokens in each.` | A token is varied by a `light-dark()` modifier and by another modifier's block. | Spell one of them with a selector or an at-rule, or vary different tokens in each. |
 | `Cannot chain modifier '<modifier>': it is written with light-dark(), which has no blocks to chain. Leave out bind: 'chain', or spell the modifier with a selector or an at-rule.` | `bind: 'chain'` and a modifier written with `light-dark()`. | Leave out `bind: 'chain'`, or spell the modifier with a selector or an at-rule. |
-| `Cannot write the contexts of "<path>": <lib message>` | Lib raised an error while writing the directive. | Read the lib message. |
+| `Cannot write the contexts of "<path>": <lib message>` | Lib raised an error while writing the directive, such as for a value that does not fit its type. | Read the lib message. |
 | Warning, always a warning: `<prop> changes under '<modifier>' and '<modifier>'. Written as resolved values, the later block wins where both apply, which is right only if its value does not depend on both. Use references: 'var', or declare the combination yourself.` | A property changes under two modifiers and `references` is `'resolve'`. | Use `references: 'var'`, or declare the combination yourself. |
 | Warning, always a warning: `<prop> changes under '<modifier>' and '<second>', and the later block wins where both apply, with a value that is not the one of the two together. <advice>, or declare the combination yourself.` | Without `bind`, under `references: 'var'`. The blocks of both write the property. The block of a default context counts too: a later `light` that writes the value by default takes away what an earlier `compact` gives. Several members of one token are named in one message, with the advice that holds for the members. | See [What the messages about two modifiers advise](#what-the-messages-about-two-modifiers-advise). |
 | Warning, always a warning: `<prop> changes where '<modifier>' and '<second>' both apply, and under neither alone, so the blocks of both leave it out: where both apply, the value without the two stays. <advice>, or declare the combination yourself.` | Without `bind`, no context of the two modifiers changes the token alone, and a context of each together does. For example, compact points it at a token of the same value, and dark changes that one. Under `references: 'var'` this is said of the token itself, not of one that refers to it. | See [What the messages about two modifiers advise](#what-the-messages-about-two-modifiers-advise). |
@@ -664,7 +664,7 @@ No CSS serialisation for a value of shape <keys>. Composite types the core resol
 
 | Advice | Given for |
 |---|---|
-| `Use bind: 'chain'` | A token |
+| `Use bind: 'chain'` | Any other token |
 | `Use references: 'var' with bind: 'chain'` | A token that refers to a token that a modifier changes: under `'resolve'` the chain is refused there |
 | `Spell the modifiers with a selector or an at-rule and use bind: 'chain'` | A token of a collection where any modifier is written with `light-dark()`, which refuses the chain for all of them |
 | `bind: 'chain' does not chain a text style or a member: give the member a token of its own` | A text style or a member |
@@ -720,7 +720,7 @@ Of the message that names members:
 
 | Message | Cause | Fix |
 |---|---|---|
-| `Cannot resolve token "<name>": <lib message>` | The collection named does not exist, or the value of a token under the path cannot be computed. The name is the directive's path, or the top-level group for `@toghen mixins`; the lib message names the token at fault. | Correct the collection's name, or the token: see [the lib messages](#the-lib-messages-of-a-read). |
+| `Cannot resolve token "<name>": <lib message>` | The collection named does not exist, or a token under the path has a reference that leads nowhere or back to itself, or, in `@toghen declare`, a value that does not fit its type. The name is the directive's path, or the top-level group for `@toghen mixins`; the lib message names the token at fault. | Correct the collection's name, or the token: see [the lib messages](#the-lib-messages-of-a-read). |
 | `Cannot write the <word>: name a collection. The name may be left out only when the system has exactly one.` | `@toghen contexts`, `@toghen mixins` or `@toghen spellings` stands without an argument, and the system has several collections. | Write the collection's name after the word, once for each collection. |
 | `Cannot read "@toghen": a word must follow it: contexts, mixins, spellings or declare.` | `@toghen` or `@t` stands alone. | Write the directive's word. |
 | `Cannot read "<directive>": the word is read in lower case: write "<word>".` | The word is in capitals, as in `@toghen Mixins`. | Write it in lower case. |
@@ -750,11 +750,11 @@ Fix: call the plugin with `{ system }`, as `toghenPlugin({ system })`. PostCSS c
 
 `UnserializableValueError` carries the value that could not be written, in its `value` member.
 
-The message says which of three kinds a failure is:
+The message for a token says which of three kinds its failure is:
 
-- **Cannot resolve, and the text after the colon is about the path, the collection or the mode:** look for a typo, or a mode that is not built.
-- **Cannot resolve, and the text is about a reference or a value:** the path is right, and a token's value cannot be computed. Correct the token that the text names. [The lib messages of a read](#the-lib-messages-of-a-read) lists both.
-- **Cannot write:** the value has no CSS form. Look at the token's type.
+- **Cannot resolve token, and the text after the colon is about the path, the collection or the mode:** look for a typo, or a mode that is not built.
+- **Cannot resolve token, and the text is about a reference or a value:** the path is right, and a token's value cannot be computed. Correct the token that the text names. [The lib messages of a read](#the-lib-messages-of-a-read) lists both.
+- **Cannot write token:** the value has no CSS form. Look at the token's type.
 
 ---
 

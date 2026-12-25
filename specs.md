@@ -154,7 +154,7 @@ needs no code for it, because each member's shape already has a spelling.
 
 ### A family name is quoted when it has a space
 
-A family name is written bare only when it is a single CSS identifier or a generic family. Anything else is quoted, so `"Icon Sans"` and `"Helvetica Neue"` keep the quotes the author wrote, and a name that is a keyword as a whole (`inherit`, `initial`, `unset`, `revert`, `default`) is never read as one.
+A family name is written bare only when it is a single CSS identifier or a generic family. Anything else is quoted, so `"Icon Sans"` and `"Helvetica Neue"` keep the quotes the author wrote, and a name that is a keyword as a whole, such as `inherit`, is never read as one.
 
 - **Which names:** the [reference](./reference.md#how-a-font-family-is-written) lists the reserved words and the generic families.
 - **Escapes:** a backslash, a double quote and a line break inside a quoted name are escaped (`\\`, `\"`, `\a `). The value is a font's name, not CSS text, so a CSS escape written in it by hand is not read as one.
@@ -563,7 +563,7 @@ Issues from the second real consumer, ruled on 13 October 2026, after the model 
 
 #### `css.write: false`
 
-A mixin writes a group's tokens as declarations, so a token keyed `scale` becomes `scale: 0.6`, though a component may want `transform: scale(0.6)` and read the token by hand. A token carries `$extensions["com.toghen"].css.write: false`: the group's mixin does not write it, `@toghen declare` still declares its custom property, and `t(path)` is unchanged.
+A mixin writes a group's tokens as declarations, so a token keyed `scale` becomes `scale: 0.6`, though a component may want `transform: scale(0.6)` and read the token by hand. A token carries `$extensions["com.toghen"].css.write: false`: the group's mixin does not write it, `@toghen declare` still declares its custom property, and `t(path)` is unchanged. `write: false` also stops a part token with no twin from setting its CSS property directly; a token that re-points a twin's custom property is unchanged.
 
 *Not chosen:* a subgroup with an invented name (still works, and is how a key that is not a property is kept out, see the guide), and a key that maps to another property, a larger design for one case.
 
@@ -571,9 +571,7 @@ A mixin writes a group's tokens as declarations, so a token keyed `scale` become
 
 A component group that shares its root with a semantic token (`input.background` in a palette beside `input.minHeight` in the component's file) writes both into one mixin, and nothing says so. The plugin takes an optional `origins` option, the map `load()` already returns (token path to the files that define it); the plugin reads no files itself.
 
-When `origins` is given, a group whose mixin holds rest tokens defined in more than one file is reported once, naming the group and the files: `[@toghen/postcss] The mixin "--input" mixes tokens from two files: "palette.tokens.json" defines background, "input.tokens.json" defines minHeight. Rename one, or give component groups a namespace.` It is always a warning, never an error whatever `onUnresolved` says, because the mixin is valid. A token's file is the first of its origins (the file that defines its rest value); a file that only overrides it in another context does not count. Without `origins` nothing is checked.
-
-`write: false` also stops a part token with no twin from setting its CSS property directly; a token that re-points a twin's custom property is unchanged. A token with `write: false` is not counted as a source.
+When `origins` is given, a group whose mixin holds rest tokens defined in more than one file is reported once, naming the group and the files: `[@toghen/postcss] The mixin "--input" mixes tokens from two files: "palette.tokens.json" defines background, "input.tokens.json" defines minHeight. Rename one, or give component groups a namespace.` It is always a warning, never an error whatever `onUnresolved` says, because the mixin is valid. A token's file is the first of its origins (the file that defines its rest value); a file that only overrides it in another context does not count. A token with `write: false` is not counted as a source. Without `origins` nothing is checked.
 
 A component and a semantic token that want the same root cannot both exist when one of them is a token and the other a group (a token cannot also be a group): rename one, or put component groups under a namespace of their own (`ui.input`). The guide says so.
 
