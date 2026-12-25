@@ -94,6 +94,8 @@ Chromium and WebKit gave **identical** results in every row.
 
 The reference's worked example is unaffected (its default context defines nothing).
 
+**Run again** on 25 December 2026, after the script was brought to today's repository layout, with the plugin and lib as they are after 0.4.0, Playwright 1.65.1 and Node 24.7.0: every row above is the same in **WebKit 27.2**. Chromium was not run: the build that version wants is not in the Playwright cache.
+
 **What was not measured.**
 
 - Firefox.
