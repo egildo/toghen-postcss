@@ -1,33 +1,21 @@
-# Build a button with worlds and parts
+# Build a button with modifiers and parts
 
-You build one button from the running example, and see the CSS at each step. Terms such as modifier and part are defined in the [component model](https://codeberg.org/Toghen/lib/src/branch/main/model.md).
+You build one button from the running example, and see the CSS at each step. The button is a component, a group of tokens. A part is a state or a variant of it, such as hover, that changes some of them. A modifier, such as theme, is chosen for a whole page or area. The [component model](https://codeberg.org/Toghen/lib/src/branch/main/model.md) explains these words.
 
-The output blocks are golden files from [test/example-output](./test/example-output/), where the test writes them. Each one is a whole file, copied as it is. The test tidies the whitespace of the expanded CSS, so the spacing in those files is not the spacing your build writes. The input blocks come from the example's files.
+<!-- The output blocks are golden files: test/example.test.ts writes them to test/example-output/. Paste them from there, and do not edit them here. -->
 
-## 1. Load the start document
+The output blocks are what the build writes, with the spacing tidied. Yours differs in spaces, and in the last semicolon of a rule.
 
-Copy the files of [the running example](https://codeberg.org/Toghen/lib/src/branch/main/example/) into `tokens/`. Once step 2 has installed `@toghen/lib`, they are also in `node_modules/@toghen/lib/example/`. The tutorial starts from [tutorial/start.resolver.json](https://codeberg.org/Toghen/lib/src/branch/main/example/tutorial/start.resolver.json): a button with no parts, and a vocabulary with no axes. Load it as the example test does.
+## 1. Set up the project
 
-```js
-// tokens/system.js
-import { readFile } from 'node:fs/promises';
-import { load, Resolver } from '@toghen/lib';
-
-const { document } = await load('tokens/tutorial/start.resolver.json', {
-  read: (path) => readFile(path, 'utf8'),
-});
-export const system = new Resolver(document).resolveContextsToDesignSystem();
-```
-
-## 2. Set up the build
-
-Toghen writes the mixins that the polyfill expands, so Toghen comes first. `@csstools/postcss-mixins` is your dependency, not the plugin's: the plugin does not depend on it, so you list it yourself. `postcss-cli` gives the command that runs the build.
+You need Node 24 or later. In an empty folder, install the packages. `@csstools/postcss-mixins` is the polyfill: it expands the mixins that Toghen writes. `postcss-cli` gives the command that runs the build.
 
 ```sh
 pnpm add -D @toghen/postcss @toghen/lib @csstools/postcss-mixins postcss postcss-cli
+npm pkg set type=module
 ```
 
-`tokens/system.js` and `postcss.config.js` are ES modules, so set `"type": "module"` in your `package.json`.
+The second command sets `"type": "module"` in your `package.json`, because the two scripts you write next are ES modules. The first is the PostCSS configuration. Toghen comes before the polyfill, which needs its mixins.
 
 ```js
 // postcss.config.js
@@ -40,10 +28,26 @@ export default {
 };
 ```
 
-Build `styles/app.css` into `dist/app.css`. The output keeps native CSS nesting, which current browsers read.
+## 2. Load the start document
+
+`@toghen/lib` brings the files of [the running example](https://codeberg.org/Toghen/lib/src/branch/main/example/). Copy them into `tokens/`, and make a folder for your stylesheet.
 
 ```sh
-pnpm exec postcss styles/app.css -o dist/app.css
+mkdir -p tokens styles
+cp -R node_modules/@toghen/lib/example/. tokens/
+```
+
+The tutorial starts from `tokens/tutorial/start.resolver.json`, where the button has no parts yet. Load it:
+
+```js
+// tokens/system.js
+import { readFile } from 'node:fs/promises';
+import { load, Resolver } from '@toghen/lib';
+
+const { document } = await load('tokens/tutorial/start.resolver.json', {
+  read: (path) => readFile(path, 'utf8'),
+});
+export const system = new Resolver(document).resolveContextsToDesignSystem();
 ```
 
 ## 3. Declare the modifiers
@@ -56,7 +60,13 @@ Put `@toghen contexts` in a layer of your own, in `styles/app.css`.
 }
 ```
 
-Toghen writes one block per context. The `dark` block changes the surfaces and text, and the `compact` block changes the spacing.
+Build `styles/app.css` into `dist/app.css`. The output keeps native CSS nesting, which current browsers read.
+
+```sh
+pnpm exec postcss styles/app.css -o dist/app.css
+```
+
+Toghen writes one block per context, that is, for each choice of a modifier. The `dark` block changes the surfaces and text, and the `compact` block changes the spacing.
 
 ```css
 @layer tokens {
@@ -196,7 +206,7 @@ Apply the mixins in the rules of the button and its icon, in `styles/app.css` be
 }
 ```
 
-The polyfill replaces each `@apply` with the mixin's declarations. The start button has no parts, so its rule reads only the rest tokens.
+Build again. The polyfill replaces each `@apply` with the mixin's declarations. The start button has no parts, so its rule reads only the tokens at rest, the ones directly under `button`.
 
 ```css
 .button {
@@ -216,7 +226,7 @@ Toghen also writes the icon rule, `.button-icon`, which is the same in every lat
 
 ## 6. Put part of the page in the dark theme
 
-Copy [tutorial.html](./test/example-output/tutorial.html) into `dist/`, beside `app.css`. Its second section sets `data-theme='dark'`, so every button inside it follows the dark theme. The buttons with `data-variant`, `aria-pressed` or `disabled` look plain until step 8, because the start button has no parts.
+Save the page below as `dist/tutorial.html`, beside `app.css`. Its second section sets `data-theme='dark'`, so every button inside it follows the dark theme. The buttons with `data-variant`, `aria-pressed` or `disabled` look plain until step 8, because the start button has no parts.
 
 ```html
 <!doctype html>
@@ -246,7 +256,7 @@ Open the page in a browser. In the dark section the button's background changes 
 
 ## 7. Add the hover part
 
-Replace the content of `vocabulary.start.tokens.json` with the vocabulary below. It has one axis, `state`, with one value, `hover`, and the spelling `:hover` says when the part applies.
+The vocabulary lists the parts a component can have, by axis: a kind of choice, such as its state. Replace the content of `tokens/tutorial/vocabulary.start.tokens.json` with the vocabulary below. It has one axis, `state`, with one value, `hover`. The value's spelling, the selector `:hover`, says when the part applies.
 
 ```json
 {
@@ -264,7 +274,7 @@ Replace the content of `vocabulary.start.tokens.json` with the vocabulary below.
 }
 ```
 
-Add the `hover` group below to `button.start.tokens.json`, beside `icon`. It holds the one token the part changes.
+Add the `hover` group below, without the outer braces, to the `button` group of `tokens/tutorial/button.start.tokens.json`, after `icon` and with a comma between them. It holds the one token the part changes.
 
 ```json
 {
@@ -277,7 +287,7 @@ Add the `hover` group below to `button.start.tokens.json`, beside `icon`. It hol
 }
 ```
 
-The button gains one hover rule. It does not change `--button-background-color`, the property the theme declares. It sets a local property, `--_button-background-color`, which the background reads first. The button resets the local property to `initial`, which in a custom property means no value, so the background falls back to the theme's property until the button is hovered. A button nested inside a hovered one starts from its own rest.
+Build again. The button gains one hover rule. It does not change `--button-background-color`, the property the theme declares. It sets a local property, `--_button-background-color`, which the background reads first. The button resets the local property to `initial`, which in a custom property means no value, so the background falls back to the theme's property until the button is hovered. A button nested inside a hovered one starts from its own rest.
 
 ```css
 .button {
@@ -297,11 +307,11 @@ The button gains one hover rule. It does not change `--button-background-color`,
 }
 ```
 
-Toghen writes the icon rule as before. Hover a button in each section. The hover background is `#e0ebfc` in the light section and `#26364d` in the dark one, because the dark theme redefines `surface.selected`.
+Toghen writes the icon rule as before. Reload the page and hover a button in each section. The hover background is `#e0ebfc` in the light section and `#26364d` in the dark one, because the dark theme redefines `surface.selected`.
 
 ## 8. Add the other parts
 
-In `tokens/system.js`, change the path to `tokens/ds.resolver.json`, the full example. It has `primary`, `pressed`, `disabled` and `selected`, with their vocabulary, and the button now has every part. The rules with one part come first, in the vocabulary's order. The rule for `selected` with `hover`, which has two parts, comes last, so it wins over the plain hover rule.
+In `tokens/system.js`, change the path to `tokens/ds.resolver.json`, the full example, and build again. It has `primary`, `pressed`, `disabled` and `selected`, with their vocabulary, and the button now has every part. The rules with one part come first, in the vocabulary's order. The rule for `selected` with `hover`, which has two parts, comes last, so it wins over the plain hover rule.
 
 ```css
 .button {
@@ -344,9 +354,11 @@ In `tokens/system.js`, change the path to `tokens/ds.resolver.json`, the full ex
 }
 ```
 
+Reload the page: the primary, selected and disabled buttons now have a look of their own. The full example also has a second component, a text field, so `--field-` properties join the `tokens` layer. This page does not use them.
+
 ## 9. Theme the button without touching the base
 
-You copied [warm.overrides.json](https://codeberg.org/Toghen/lib/src/branch/main/example/warm.overrides.json) into `tokens/` in step 1. It is a map: wherever a document refers to `roles.tokens.json`, `load()` reads `roles.warm.tokens.json` instead. The warm file has another accent.
+You copied [warm.overrides.json](https://codeberg.org/Toghen/lib/src/branch/main/example/warm.overrides.json) into `tokens/` in step 2. It is a map: wherever a document refers to `roles.tokens.json`, `load()` reads `roles.warm.tokens.json` instead. The warm file has another accent.
 
 ```json
 {
