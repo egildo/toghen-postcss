@@ -8,12 +8,12 @@
 **Contents**
 
 - [Purpose](#purpose)
-- [Architecture](#architecture): [Plugin shape](#plugin-shape), [Directive handling](#directive-handling), [Short forms](#short-forms), [Resolution boundary](#resolution-boundary), [Error modes](#error-modes), [Composite types — what this adapter can write](#composite-types--what-this-adapter-can-write), [A family name is quoted when it has a space](#a-family-name-is-quoted-when-it-has-a-space), [References kept as `var()`](#references-kept-as-var), [Declaring a context](#declaring-a-context), [Writing every context](#writing-every-context), [Custom property names](#custom-property-names), [Descriptions as comments](#descriptions-as-comments), [How a query is printed](#how-a-query-is-printed), [Chains](#chains)
+- [Architecture](#architecture): [Plugin shape](#plugin-shape), [Directive handling](#directive-handling), [Short forms](#short-forms), [Resolution boundary](#resolution-boundary), [Error modes](#error-modes), [Composite types — what this adapter can write](#composite-types-what-this-adapter-can-write), [A family name is quoted when it has a space](#a-family-name-is-quoted-when-it-has-a-space), [References kept as `var()`](#references-kept-as-var), [Declaring a context](#declaring-a-context), [Writing every context](#writing-every-context), [Custom property names](#custom-property-names), [Descriptions as comments](#descriptions-as-comments), [How a query is printed](#how-a-query-is-printed), [Chains](#chains)
 - [The component model, in standard CSS](#the-component-model-in-standard-css): [What the generator writes](#what-the-generator-writes), [Rules with more parts come after rules with fewer](#rules-with-more-parts-come-after-rules-with-fewer), [Wrappers](#wrappers), [What a component stylesheet becomes](#what-a-component-stylesheet-becomes), [What a part rule writes](#what-a-part-rule-writes), [Reading the cascade](#reading-the-cascade), [What stays](#what-stays), [Retired forms](#retired-forms), [Why this form](#why-this-form), [Open](#open), [Three needs beside the model](#three-needs-beside-the-model), [The hand-over round](#the-hand-over-round-ruled-and-built-13-october-2026)
 - [Integration contract](#integration-contract): [Input expectations](#input-expectations), [Relationship with other packages](#relationship-with-other-packages)
 - [Internal flow](#internal-flow)
 - [Key directories](#key-directories)
-- [Build & testing](#build--testing)
+- [Build & testing](#build-testing)
 - [Roadmap](#roadmap)
 
 ---
@@ -454,7 +454,7 @@ The model is in [the component model](https://codeberg.org/Toghen/lib/src/branch
 
   - **A `--when-<modifier>-<context>` mixin** for each context with a spelling (see below).
 
-  A mixin body reads `var(--name, fallback)`: the token's custom property, with a fallback so a missing declaration does not leave the element without a value. The fallback is the token's value written as `references` writes it (see [A read's fallback follows `references`](#a-reads-fallback-follows-references)).
+  A mixin body reads `var(--name, fallback)`: the token's custom property, with a fallback so a missing declaration does not leave the element without a value. The fallback is the token's value written as `references` writes it (see [A read's fallback follows `references`](#a-read-s-fallback-follows-references)).
 - **Context mixins.** A selector spelling becomes `&:where(A, A *)`, one pair for each selector in it: the element itself or a descendant, at no added specificity. An at-rule spelling wraps the rule around `@contents`; a selector inside it stays inside the at-rule. A context with no spelling gets no mixin. The theme's dark context, from [mixins-when.out.css](./test/example-output/mixins-when.out.css):
 
   ```css
@@ -469,7 +469,7 @@ The model is in [the component model](https://codeberg.org/Toghen/lib/src/branch
 
 ### Rules with more parts come after rules with fewer
 
-The core rules which token applies under a selection of part values ([`applies()`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#appliescomponent-selection-mode-recordstring-string)). A group's mixin writes one rule for every part below it, at any depth, in an order that makes the cascade give the same answer. The order is in the reference, under [Precedence](./reference.md#precedence).
+The core rules which token applies under a selection of part values ([`applies()`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#applies-component-selection-mode-record-string-string)). A group's mixin writes one rule for every part below it, at any depth, in an order that makes the cascade give the same answer. The order is in the reference, under [Precedence](./reference.md#precedence).
 
 Each rule is the chain of spellings from the group down, each placed as `&:where(<spelling>)`, where a spelling's own `&` keeps standing for the enclosing selector, or wrapped as an at-rule. Its body is the part's own declarations. A spelling must keep the element as its subject; one that selects another element, as `& > .icon` does, would no longer reach it once placed this way.
 
@@ -549,7 +549,7 @@ A retired form is refused, not read. It is reported through `onUnresolved` with 
 
 ### Why this form
 
-The directives and selector forms that retired each answered where a state goes in a selector, and each answer patched one mismatch: a state modelled as a modifier. A nested rule relative to the applying selector is the browser's own answer to where a state goes, and the mixin is the standard form of a group written as a block. The emitted syntax follows a draft, so the churn is confined to the mixin lines; a component stylesheet is exposed in its `@apply` lines only. The alternatives the model rejected are in [decisions.md](./decisions.md#from-specsmd-the-component-model-in-standard-css).
+The directives and selector forms that retired each answered where a state goes in a selector, and each answer patched one mismatch: a state modelled as a modifier. A nested rule relative to the applying selector is the browser's own answer to where a state goes, and the mixin is the standard form of a group written as a block. The emitted syntax follows a draft, so the churn is confined to the mixin lines; a component stylesheet is exposed in its `@apply` lines only. The alternatives the model rejected are in [decisions.md](./decisions.md#from-specs-md-the-component-model-in-standard-css).
 
 ### Open
 

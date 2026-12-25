@@ -17,7 +17,7 @@ Every example uses the running example, the document `ds` in [the example's fold
   - [Style a component](#style-a-component)
   - [Add a part to a component](#add-a-part-to-a-component)
   - [Give one component its own spelling of a part](#give-one-component-its-own-spelling-of-a-part)
-  - [Key a part on an ancestor's state](#key-a-part-on-an-ancestors-state)
+  - [Key a part on an ancestor's state](#key-a-part-on-an-ancestor-s-state)
   - [Style a part that lives on a child](#style-a-part-that-lives-on-a-child)
   - [Place a declaration between the rest and the parts](#place-a-declaration-between-the-rest-and-the-parts)
   - [Keep a lookup table out of the parts](#keep-a-lookup-table-out-of-the-parts)
@@ -297,7 +297,7 @@ The `@contents` line is where a block given to `@apply` lands; see [Place a decl
 **Name a component's tokens as CSS properties.** One key that is no property, such as `size` in `button.icon`, leaves the whole group without a mixin. The build does not say so, and an `@apply --button-icon;` stays in the output. What to do depends on the key:
 
 - **A key that is no property** goes in a subgroup, such as `button.icon.box.size`, which you read with `t(button.icon.box.size)`.
-- **A key that is a property, used for something else**, such as a `scale` that you read inside a `transform`, stays where it is and gets `"$extensions": { "com.toghen": { "css": { "write": false } } }`. The mixin leaves the token out, and `t()` still reads it. See [`css.write`](./reference.md#csswrite).
+- **A key that is a property, used for something else**, such as a `scale` that you read inside a `transform`, stays where it is and gets `"$extensions": { "com.toghen": { "css": { "write": false } } }`. The mixin leaves the token out, and `t()` still reads it. See [`css.write`](./reference.md#css-write).
 
 In a part, a key that is no property is left out alone, also with no message, unless the group has a token of that name at rest.
 

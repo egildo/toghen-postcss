@@ -8,7 +8,7 @@ On this page, a **mode** is lib's mode: one context chosen for each modifier, wr
 
 - [Default export](#default-export)
 - [Options](#options): [`system`](#system), [`defaultMode`](#defaultmode), [`onUnresolved`](#onunresolved), [`references`](#references), [`propertyName`](#propertyname), [`typography`](#typography), [`composites`](#composites), [`rootSelector`](#rootselector), [`descriptions`](#descriptions), [`origins`](#origins), [`registerProperties`](#registerproperties), [`bind`](#bind)
-- [What the plugin reads in the document](#what-the-plugin-reads-in-the-document): [`css.write`](#csswrite)
+- [What the plugin reads in the document](#what-the-plugin-reads-in-the-document): [`css.write`](#css-write)
 - [Paths](#paths)
 - [Reading a token: `t()` and `toghen()`](#reading-a-token-t-and-toghen)
 - [Directives](#directives): [`@toghen contexts`](#toghen-contexts), [`@toghen mixins`](#toghen-mixins), [`@toghen spellings`](#toghen-spellings), [`@toghen declare`](#toghen-declare)
@@ -18,7 +18,7 @@ On this page, a **mode** is lib's mode: one context chosen for each modifier, wr
 - [Messages](#messages): [Messages for reads](#messages-for-reads), [Messages for forms](#messages-for-forms), [Messages for contexts](#messages-for-contexts), [Messages for chains](#messages-for-chains), [Messages for mixins](#messages-for-mixins), [Messages for spellings](#messages-for-spellings), [Messages for declare](#messages-for-declare), [Messages shared by the directives](#messages-shared-by-the-directives)
 - [Errors](#errors)
 - [TypeScript types](#typescript-types)
-- [Examples](#examples): [postcss.config.js](#postcssconfigjs), [Programmatic use](#programmatic-use)
+- [Examples](#examples): [postcss.config.js](#postcss-config-js), [Programmatic use](#programmatic-use)
 
 ---
 
@@ -261,7 +261,7 @@ Beside tokens, types and descriptions, the plugin reads the `css` member of `$ex
 
 | It stands on | Its members | They say |
 |---|---|---|
-| A modifier | `selector`, `atRule`, `contexts`, `lightDark` | How each context is spelled: see lib's [`getContextSelector`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#getcontextselectormodifier-context-contextselector--undefined) and [`getLightDark`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#getlightdarkmodifier-lightdark--undefined) |
+| A modifier | `selector`, `atRule`, `contexts`, `lightDark` | How each context is spelled: see lib's [`getContextSelector`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#getcontextselector-modifier-context-contextselector-undefined) and [`getLightDark`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#getlightdark-modifier-lightdark-undefined) |
 | The document root or a group | `parts` | The parts vocabulary: see lib's [Parts](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#parts) |
 | A token | `write` | Whether its group's mixin writes it, below |
 
@@ -335,7 +335,7 @@ Placed at the top of the stylesheet, or inside a named `@layer`. Inside a rule i
 
 Under `references: 'var'` a block also holds a token whose reference changes while its value does not, where something it refers to, before or after, has another value in that context: the text left standing would follow that.
 
-A modifier's spelling comes from its `$extensions["com.toghen"].css` member: a `selector` with `{context}` in it, or an `atRule`, or one of those per context. See [lib's `getContextSelector`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#getcontextselectormodifier-context-contextselector--undefined).
+A modifier's spelling comes from its `$extensions["com.toghen"].css` member: a `selector` with `{context}` in it, or an `atRule`, or one of those per context. See [lib's `getContextSelector`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#getcontextselector-modifier-context-contextselector-undefined).
 
 Inside a named layer, the plugin writes an order statement first, naming the layers `defaults`, then each modifier's name, in resolution order. Each block then sits in a sublayer named for its modifier, and the defaults in the `defaults` sublayer.
 
@@ -345,7 +345,7 @@ Forms are refused. See [Messages for forms](#messages-for-forms).
 
 #### A modifier written with `light-dark()`
 
-A modifier with a `lightDark` member in its CSS spelling (see [lib's `getLightDark`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#getlightdarkmodifier-lightdark--undefined) for the shape) gets no block, no sublayer and no error for a missing spelling. Each token it varies is written in the defaults as `light-dark(<value in the light context>, <value in the dark context>)`.
+A modifier with a `lightDark` member in its CSS spelling (see [lib's `getLightDark`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#getlightdark-modifier-lightdark-undefined) for the shape) gets no block, no sublayer and no error for a missing spelling. Each token it varies is written in the defaults as `light-dark(<value in the light context>, <value in the dark context>)`.
 
 - **The same text on both sides:** the token stays plain.
 - **A value in one context only** makes no pair. In the default context it is written plain, as a block would leave it; in the other it is [reported](#messages-for-contexts).
@@ -457,7 +457,7 @@ A part nested in a part is the chain of their spellings, the outer first: `butto
 
 #### Precedence
 
-Under a selection of part values, the core says which token applies ([`applies()`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#appliescomponent-selection-mode-recordstring-string)). The mixin carries this in the order of its rules, where a later rule wins:
+Under a selection of part values, the core says which token applies ([`applies()`](https://codeberg.org/Toghen/lib/src/branch/main/reference.md#applies-component-selection-mode-record-string-string)). The mixin carries this in the order of its rules, where a later rule wins:
 
 1. A rule with more parts comes after one with fewer.
 2. Between rules of as many parts, the axes are walked from the last one the vocabulary declares. At the first axis where two rules differ, the one with a value there comes later.
