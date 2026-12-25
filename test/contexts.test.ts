@@ -1061,6 +1061,23 @@ describe("a member that one modifier takes from a composite with no property for
     }
   });
 
+  it('is warned of where the first points a token on the way there, which has no property for it either', async () => {
+    // `card.frame` is right in its own block, `var(--line-thick)`, so nothing else names the fault of `x.border`
+    const base = { ...lines, card: { frame: to('line.thin') }, x: { border: to('card.frame') } };
+    const dark = { card: { frame: to('line.thick') } };
+    for (const order of orders) {
+      const wrong = await both(document({ line: { thick: border(px(2), srgb(1)) } }, order, base, dark));
+      assert.equal(wrong.shown('--card-frame'), '2px solid #ffffff');
+      assert.equal(wrong.shown('--x-border-color'), '#666666');
+      assert.deepEqual(wrong.warnings, [said('--x-border-color changes')]);
+
+      const written = { ...base, ink: color(0.4), line: { ...lines.line, thick: border(px(2), '{ink}') } };
+      const right = await both(document({ ink: color(1) }, order, written, dark));
+      assert.equal(right.shown('--x-border-color'), '#ffffff');
+      assert.deepEqual(right.warnings, []);
+    }
+  });
+
   it('is warned of where the block of the second writes the member too, and the one of the first comes last', async () => {
     const compact = { line: { thin: border(px(1), srgb(0)), thick: border(px(2), srgb(1)) } };
     const d = document(compact, ['density', 'theme']);

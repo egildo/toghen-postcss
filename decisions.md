@@ -1211,3 +1211,21 @@ Dark points `card.border` at `line.thick`, and compact changes the colour of `li
 
 - **The same fault where no modifier points the token.** `card.border` is `{line.thin}` in every context, and two modifiers change `line.thin`. The composite is named where it is wrong itself. Where its own block comes last and is right, the member can still be wrong, and nothing is said.
 - **A wrong member under one modifier alone,** in the CSS. `card.border` is `{line.thin}`, whose width is `{w}`, 2px. Dark makes `w` 1px and the width of `line.thin` `calc({w} * 2)`, 2px again. The value of the member does not change, so dark's block leaves it out, and the `var(--w)` at `:root` gives 1px. Version 0.4.2 does the same, and nothing is said.
+
+## Checked: answers 2a and 3a, and one silence more (25 December 2026)
+
+**Status:** built, not released. A second reading of the two entries above.
+
+- **The hole:** dark points `card.frame` at `line.thick`, and `x.border` is `{card.frame}`. `frame` is no border property, so `x.border` holds the colour of `line.thick` itself. With compact it was wrong and nothing was said, since only a token that the modifier itself gives was looked at. The block of `card.frame` is right, so no message named the composite either.
+- **Now** any token on the way to the composite counts. The message and the way out are the same.
+
+**Measured** with a second script, on borders and transitions made at random, with two modifiers: 2400 stylesheets, half of them under `'var'`.
+
+- **The CSS** is the same byte for byte as version 0.4.2. So are 6000 builds of font families and text styles, of which 3836 write nothing, since a reference has no target in some context. Where all the combinations could be judged, no family or text style was wrong with nothing said, apart from one that refers to a token named itself.
+- **Unsaid:** no member whose value is held by the block of a modifier that points a token on its way at a composite, where the two modifiers together make it wrong.
+- **The way out:** right in every combination for the 226 members named, with every composite written out, also one that is itself one reference.
+- **False alarms:** 3 new ones on borders, none on transitions, font families or text styles. In each the member's text is wrong and the shown value is right by chance, as in the entry above.
+
+**Not measured:** no browser was opened. Three modifiers were tried on one document only.
+
+**Noticed, not fixed:** the pointing modifier can leave the member at the value it has by default, and the second change the composite the token had before. `x.border` is `{card.frame}`, dark points `card.frame` from `line.thin` to `line.thick`, of the same width, and compact changes the width of `line.thin`. Dark's block leaves the width of `x.border` out, compact's stays where both apply, and nothing is said. For `card.border` itself, *gives it back as by default* is said.

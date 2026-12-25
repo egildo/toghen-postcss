@@ -1705,15 +1705,16 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       }
     };
     /**
-     * The token whose value a text is written from. For a member of a token that is one reference to a composite with no
-     * property for it, that is the composite (see `withVars`): the text follows what that one refers to, and not the composite.
+     * The tokens from the one asked for to the one whose value its text is written from. They are two or more for a member of
+     * a token that is one reference to a composite with no property for it (see `withVars`): the text follows what the last
+     * one refers to, and none of the tokens themselves.
      */
-    const writtenFrom = (who: string, mode: string): string => {
+    const writtenFrom = (who: string, mode: string): string[] => {
       const { owner, rest } = ownerOf(who);
       const whole = rest.length > 0 && system.referencesOf(owner, mode).find((ref) => ref.at === '' && !ref.interpolated);
-      if (!whole) return owner;
+      if (!whole) return [owner];
       const target = [whole.to, ...rest].join('.');
-      return propertyOf(target, mode) ? owner : writtenFrom(target, mode);
+      return propertyOf(target, mode) ? [owner] : [owner, ...writtenFrom(target, mode)];
     };
     // The system of an input, built once for all that is asked of it.
     const togethers = new Map<string, DesignSystem>();
@@ -1742,7 +1743,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       // The browser computes this one, and so does the core: the value as authored is asked of it, as a token of the two together.
       try {
         const { rest } = ownerOf(who);
-        const owner = writtenFrom(who, mode);
+        const owner = writtenFrom(who, mode).at(-1)!;
         const { $type, $value } = collection.getToken(referencePath(owner), mode)!;
         const name = resolver.getModeName(under);
         const both = togethers.get(name) ?? resolver.resolveContextsToDesignSystem([under], undefined, collection.name);
@@ -1797,11 +1798,12 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       };
       /** Tells of a member that `m` takes from a composite with no property for it, where `other` changes that composite. */
       const tellHeld = (m: ModeModifier, other: ModeModifier, contexts: string[]) => {
-        // Where neither gives the token itself, the fault is the composite's.
-        if (!on.direct.includes(m.name)) return;
         const wrong = [...said!.get(m.name)!].some(
           ([context, text]) =>
-            writtenFrom(who, collection.modeNamed(`${m.name}=${context}`)) !== owner &&
+            // `m` gives a token that points on; where it only changes the last one, it points nothing at a composite.
+            writtenFrom(who, collection.modeNamed(`${m.name}=${context}`))
+              .slice(0, -1)
+              .some((token) => resolver.dependsOn(referencePath(token)).direct.includes(m.name)) &&
             contexts.some((second) => !standsWith(text, m, context, other, second)),
         );
         if (wrong) tell(held, prop, owner, m.name, other.name, '');
