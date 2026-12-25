@@ -1100,3 +1100,17 @@ Found on documents made at random with every type the plugin writes, each text c
 - **Time.** Each question about a `calc()` built the whole system again: 3.3 seconds for 400 such tokens and three modifiers. It is built once for each pair of contexts now, and takes 1.4.
 
 **Left:** a string or a duration whose text has a `calc()` or a `color-mix()` that computes to the right value is still reported, since the core computes neither. And with `bind: 'chain'` under `'resolve'`, a `fontFamily` list that refers to a list of several names writes those as one quoted name. That is older than this change.
+
+## Fixed: a font family that refers to another, in a chain (25 December 2026)
+
+**Status:** built, not released. The fault is in 0.4.0, and is the last line of the entry before this one.
+
+With `bind: 'chain'` under `references: 'resolve'`, the token `["{f}", "serif"]`, where `f` is `["Foo Bar", "Inter"]`, was written `"\"Foo Bar\", Inter", serif`: one quoted name of a font that does not exist, with no warning. It is now `"Foo Bar", Inter, serif`, as without the option.
+
+- **The cause:** the chain put the CSS of `f` in the place of the reference, and that text was then quoted again as one name. It now puts the names of `f` there, and the list is quoted once.
+- **The same fault with one name:** a reference to a single name that needs quotes was quoted twice, and a double quote or a backslash in a name was escaped twice. Both are right now, in the base and in the links.
+- **Not affected:** `references: 'var'`, which writes `var(--f), serif`, and a text style or its members, which are never chained.
+
+**Measured,** on 450 documents made at random, each under both settings of `references`, with and without the chain, and with both forms of `typography`, against the commit before. Only the chain properties of font families under `'resolve'` changed. In each combination of contexts they give the value of the output without the chain, but for the case below.
+
+**Noticed, not fixed:** a list that refers to a family written as one string with a reference in it, `"{x}", serif`. Without the chain it is written as one quoted name, because lib does not split that string before it puts it in the list. The chain writes the names apart, which is right.

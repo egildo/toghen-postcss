@@ -2393,14 +2393,25 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         references === 'var'
           ? `var(${propertyName(`${collection.name}.${target}`)})`
           : write(`${collection.name}.${target}`, modes[0], false);
-      const substitute = (value: unknown): unknown =>
-        typeof value === 'string'
-          ? literalText(referencesIn(value).reduce((text, r) => text.split(r.written).join(refText(r.to)), value))
-          : Array.isArray(value)
-            ? value.map(substitute)
-            : value && typeof value === 'object'
-              ? Object.fromEntries(Object.entries(value).map(([key, member]) => [key, substitute(member)]))
-              : value;
+      // In a family under 'resolve', a reference is the target's names and not their CSS: the list is quoted once, whole.
+      const names = (target: string) =>
+        type === 'fontFamily' && references === 'resolve' ? valueAt(`${collection.name}.${target}`, modes[0]) : undefined;
+      const inText = (target: string) => {
+        const name = names(target);
+        return typeof name === 'string' ? name : refText(target);
+      };
+      const substitute = (value: unknown): unknown => {
+        if (typeof value === 'string') {
+          const refs = referencesIn(value);
+          const whole = refs[0]?.interpolated === false ? names(refs[0].to) : undefined;
+          return whole ?? literalText(refs.reduce((text, r) => text.split(r.written).join(inText(r.to)), value));
+        }
+        return Array.isArray(value)
+          ? value.flatMap(substitute)
+          : value && typeof value === 'object'
+            ? Object.fromEntries(Object.entries(value).map(([key, member]) => [key, substitute(member)]))
+            : value;
+      };
       const text = (value: unknown) => spellAs(type, substitute(value));
 
       // What each link says, by context, and whether it is conditional: a value of it follows a token that another modifier varies.
