@@ -1114,3 +1114,9 @@ With `bind: 'chain'` under `references: 'resolve'`, the token `["{f}", "serif"]`
 **Measured,** on 450 documents made at random, each under both settings of `references`, with and without the chain, and with both forms of `typography`, against the commit before. Only the chain properties of font families under `'resolve'` changed. In each combination of contexts they give the value of the output without the chain, but for the case below.
 
 **Noticed, not fixed:** a list that refers to a family written as one string with a reference in it, `"{x}", serif`. Without the chain it is written as one quoted name, because lib does not split that string before it puts it in the list. The chain writes the names apart, which is right.
+
+**Not reported, known, one more (25 December 2026).** A token with no value in a context of the modifier that writes it, where the other modifier gives it one: the text at `:root` stays there, and no warning says so, as in 0.4.0. `check()` lists the token as incomplete, and `bind: 'chain'` writes the right value under `references: 'var'`.
+
+## Released: 0.4.1 (25 December 2026)
+
+The entries above marked *not released* since the last release are in this version.
