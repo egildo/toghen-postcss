@@ -955,3 +955,45 @@ describe('@toghen contexts — the order of the modifiers', () => {
     assert.doesNotMatch(out.css, /object Object|toghen\(/);
   });
 });
+
+describe('a token with no value by default, whose type only a context tells', () => {
+  const attribute = (name: string) => ({ 'com.toghen': { css: { selector: `[data-${name}='{context}']` } } });
+  /** Compact alone gives what refers to `f`, and dark gives `f` again. */
+  const document = (compact: object, dark: unknown) =>
+    ({
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { base: { sources: [{ f: { $type: 'fontFamily', $value: 'Foo Bar' } }] } },
+      modifiers: {
+        theme: { default: 'light', contexts: { light: [], dark: [{ f: { $value: dark } }] }, $extensions: attribute('theme') },
+        density: { default: 'cosy', contexts: { cosy: [], compact: [compact] }, $extensions: attribute('density') },
+      },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }, { $ref: '#/modifiers/density' }],
+    }) as unknown as ResolverDocument;
+  const family = { t: { $type: 'fontFamily', $value: '{f}' } };
+
+  it('is not said to be given back where a font family whose name needs quotes is right', async () => {
+    // `run` builds under 'throw', which this stopped
+    const out = await run('@toghen contexts ds;', document(family, 'Foo Bar'), { references: 'resolve' });
+    assert.match(out.css, /\[data-density='compact'\] \{ --t: "Foo Bar" \}/);
+    assert.deepEqual(out.warnings, []);
+    // and is where it is wrong
+    await assert.rejects(
+      run('@toghen contexts ds;', document(family, 'Baz Qux'), { references: 'resolve' }),
+      /--t changes under 'density', and 'theme' gives it back as by default/,
+    );
+  });
+
+  it("is warned of where a text style is wrong, under references: 'resolve' and typography: 'font'", async () => {
+    const style = {
+      body: { $type: 'typography', $value: { fontFamily: '{f}', fontSize: px(16), fontWeight: 400, lineHeight: 1.5 } },
+    };
+    const options = { references: 'resolve', typography: 'font', onUnresolved: 'warn' } as const;
+    const out = await run('@toghen contexts ds;', document(style, 'Baz Qux'), options);
+    assert.match(out.css, /\[data-density='compact'\] \{ --body: 400 16px\/1.5 "Foo Bar" \}/);
+    assert.deepEqual(out.warnings, [
+      "[@toghen/postcss] --body changes under 'density', and 'theme' gives it back as by default, so the block of 'theme' leaves it out: where both apply, the value of 'density' stays. bind: 'chain' does not chain a text style or a member: give the member a token of its own, or declare the combination yourself.",
+    ]);
+    assert.deepEqual((await run('@toghen contexts ds;', document(style, 'Foo Bar'), options)).warnings, []);
+  });
+});

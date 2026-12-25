@@ -1661,13 +1661,28 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     };
     // The contexts of a modifier that something is written for.
     const spelled = (m: ModeModifier) => m.contexts.filter((context) => getLightDark(m) || getContextSelector(m, context));
+    // The type of a token or a member in the first context that has one: a token with no value by default has none there.
+    const types = new Map<string, string | undefined>();
+    const typeOf = (lookup: string) => {
+      if (types.has(lookup)) return types.get(lookup);
+      let type: string | undefined;
+      for (const mode of [collection.getDefaultMode(), ...collection.getModes()]) {
+        try {
+          type ??= typeAt(lookup, mode);
+        } catch {
+          // a token broken in another mode is reported where that mode is written
+        }
+      }
+      types.set(lookup, type);
+      return type;
+    };
     /** The CSS of a token or a member under an input, or `undefined`: no value there, or none CSS can write. */
     const at = (lookup: string, under: Record<string, string>) => {
       try {
         const { owner, rest } = ownerOf(lookup);
         const value = getAt(resolver.valueAt(referencePath(owner), under), rest.join('.'));
-        const member = system.resolveToken(owner)?.$type === 'typography' && rest.length === 1 ? initialOf(rest[0]) : undefined;
-        return spellAs(typeAt(lookup, undefined), value ?? member);
+        const member = typeOf(owner) === 'typography' && rest.length === 1 ? initialOf(rest[0]) : undefined;
+        return spellAs(typeOf(lookup), value ?? member);
       } catch {
         return undefined;
       }
@@ -1701,10 +1716,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       // A value the core cannot give is nothing to compare with.
       if (read === wanted || wanted === undefined) return true;
       // The core leaves the names of a list that `familyAt` reads apart as one, so they are compared without their quotes.
-      if (/^(?:fontFamily|typography)$/.test(typeAt(who, undefined) ?? '') && read.replaceAll('"', '') === wanted.replaceAll('"', ''))
-        return true;
+      if (/^(?:fontFamily|typography)$/.test(typeOf(who) ?? '') && read.replaceAll('"', '') === wanted.replaceAll('"', '')) return true;
       // The core leaves the calc() of a number as text; as a line height, which may be a number, it computes it.
-      if (typeAt(who, undefined) === 'number') {
+      if (typeOf(who) === 'number') {
         try {
           return normalizeLineHeight(read).value === normalizeLineHeight(wanted).value;
         } catch {
@@ -1723,7 +1737,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         const probe = `${referencePath(owner)} as it stands in ${mode}`;
         both.getCollection(collection.name)!.setToken(probe, new DesignToken($value, $type!));
         const value = both.resolveToken(`${collection.name}.${probe}`, name)!.$value;
-        return spellAs(typeAt(who, undefined), getAt(value, rest.join('.'))) === wanted;
+        return spellAs(typeOf(who), getAt(value, rest.join('.'))) === wanted;
       } catch {
         return false;
       }
@@ -1755,7 +1769,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       }
       const links = chain?.links ?? [];
       const depends = [...on.direct, ...on.through];
-      const type = typeAt(who, undefined);
+      const type = typeOf(who);
       const usual = at(who, {});
       /** Whether the text that stands in one modifier's context is right where a context of another applies too. */
       const right = (text: string, m: ModeModifier, context: string, other: ModeModifier, second: string) => {

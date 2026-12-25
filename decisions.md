@@ -1175,3 +1175,15 @@ The entries above marked *not released* since the last release are in this versi
 ## Released: 0.4.2 (25 December 2026)
 
 The entries of 25 December 2026 above that no earlier release holds are in this version.
+
+## Built: a token with no value by default, answer 2a (25 December 2026)
+
+**Status:** built, not released. Answer 2 of the nine questions was *a*: repair. It closes *The two noticed faults of a token with no value by default have one cause* in the review above, and the two lines it names.
+
+- **The cause:** the comparison with the resolver asked for the type of a token in the default context only. A token with no value there had no type, so its value was spelled without one. It asks in every context now, the default first.
+- **The false alarm:** a font family whose name needs quotes, which one context alone gives, was said to be given back as by default. That stopped a build under `onUnresolved: 'throw'`. Now nothing is said where the value is right.
+- **The silence:** under `references: 'resolve'` with `typography: 'font'`, a text style that one context alone gives, and that refers to a family a second modifier changes, was wrong with nothing said. It now gets the message of ruling 37, which does stop a build under `'throw'`, as for any other token.
+
+**Measured,** on font families and text styles made at random, many with no value by default, with two modifiers, in a small simulation of the cascade. For each combination of contexts, the value shown was compared with the one of the same document with those contexts as its defaults. 1504 stylesheets could be judged in every combination. Version 0.4.2 left 51 wrong values unsaid, and now none is. It gave 42 false alarms, and now 6, all under `'var'` and all given before too. The CSS of all 5860 stylesheets written is the same byte for byte.
+
+**Not covered:** the 6 that are left. Each is about a token that has a value by default. In the one looked into, its text reads a token that has no value in one context. A token with a different type in two contexts is asked about with the first type found.
