@@ -1332,3 +1332,7 @@ Dark points `card.border` at `line.thick`, and compact changes the colour of `li
 **Not measured:** no browser was opened. `@toghen declare` has tests only.
 
 **Noticed, not fixed:** beside a modifier written with `light-dark()`, a value can still be wrong with nothing said. Compact gives `line.thick` a literal colour, and a later dark gives it `{c}` again and changes `c`. Compact's literal stays where both apply. It is so for the token and for the members taken from it, and was so before.
+
+## Released: 0.4.3 (26 December 2026)
+
+The entries of 25 and 26 December 2026 above that no earlier release holds are in this version.
