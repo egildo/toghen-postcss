@@ -884,7 +884,7 @@ Under `references: 'var'`, dark can also point a border at a whole other border,
 
 Give `line.thick` the colour `{ink.thick}`, and let compact change `ink.thick`. Dark's block then holds `var(--ink-thick)`, which follows.
 
-The same border can go wrong where the modifier that gives the value by default is left out. `card.border` is `{line.thin}` in every context. Compact makes `line.thin` 3px wide, and dark gives it whole again, with another colour and the width it has by default:
+The same border can go wrong where the modifier that gives the value by default is left out. In this case and the next, `density` comes before `theme` in the document's `resolutionOrder`. `card.border` is `{line.thin}` in every context. Compact makes `line.thin` 3px wide, and dark gives it whole again, with another colour and the width it has by default:
 
 ```text
 [@toghen/postcss] --card-border-width changes under 'density', and comes from a composite that has no property for it. 'theme' changes a composite on the way there, or points to another, and gives it the value by default, so the block of 'theme' leaves it out: where both apply, the value of 'density' stays. Write out, member by member, its token and each composite behind it, with a token for each value, and use bind: 'chain', or declare the combination yourself.
