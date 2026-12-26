@@ -1536,14 +1536,14 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       );
     // The members the text of the defaults shows wrong in a context, that no block writes, and why.
     const strayed = new Map<string, string>();
-    // And those that the block of a context does write for that reason.
-    const mended = new Set<string>();
-    const stray = (lookup: string, modifier: ModeModifier, context: string, why: string) => {
+    // And those that the block of a context does write for that reason, each with the modifiers.
+    const mended: Mended = new Map();
+    const stray = (lookup: string, modifier: ModeModifier, context: string, why: string, out = writeOut(reads!.lightDark)) => {
       const prop = propertyName(lookup);
       if (!strayed.has(prop))
         strayed.set(
           prop,
-          `[@toghen/postcss] ${prop} is wrong in context '${context}' of '${modifier.name}'. It comes from a composite that has no property for it, has the value by default there, and is written with a token that changes there. No line repairs it: ${why}. ${WRITE_OUT}${reads!.lightDark.length > 0 ? '' : ", and use bind: 'chain'"}, or declare it yourself.`,
+          `[@toghen/postcss] ${prop} is wrong in context '${context}' of '${modifier.name}'. It comes from a composite that has no property for it, has the value by default there, and is written with a token that changes there. No line repairs it: ${why}. ${out}, or declare it yourself.`,
         );
     };
     /**
@@ -1557,8 +1557,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       const { input, spelled, textOf, stands } = reads!;
       const line = textOf(lookup, mode)!;
       const harmed = modifiers.find((other) => {
-        if (other === modifier || refused.has(other.name) || getLightDark(other)) return false;
-        const writes = variedBy(other, lookup);
+        if (other === modifier || refused.has(other.name)) return false;
+        // One written with light-dark() has no line for a member: the text of the defaults follows its pairs.
+        const writes = !getLightDark(other) && variedBy(other, lookup);
         const later = writes && modifiers.indexOf(other) > modifiers.indexOf(modifier);
         const wrong = spelled(other).some((c) => {
           const from = writes ? collection.modeNamed(`${other.name}=${c}`) : defaults;
@@ -1571,7 +1572,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         if (later && wrong && plan) stray(lookup, modifier, context, `where '${other.name}' writes it too, its later line wins`);
         return wrong && !later;
       });
-      if (!harmed) mended.add(propertyName(lookup));
+      const prop = propertyName(lookup);
+      if (!harmed) mended.set(prop, (mended.get(prop) ?? new Set()).add(modifier.name));
       else stray(lookup, modifier, context, `where '${harmed.name}' applies too, it would take a right value away`);
       return !harmed;
     };
@@ -1676,12 +1678,12 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       for (const { who } of inRoot)
         for (const context of [pair.light, pair.dark])
           if (who && strays(who, defaults, collection.modeNamed(`${name}=${context}`)))
-            stray(who, modifier, context, 'light-dark() takes no member');
+            stray(who, modifier, context, 'light-dark() takes no member', WRITE_OUT);
     }
     for (const message of strayed.values()) atRule.warn(result, message);
     if (!plan && collection.resolver) {
       const writing = modifiers.filter((m) => !refused.has(m.name));
-      const { back, over, alone, none, held, followed } = givenBack(
+      const { back, eased, over, alone, none, held, followed } = givenBack(
         collection,
         writing,
         everything,
@@ -1691,7 +1693,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         mended,
       );
       for (const message of back) report(atRule, result, message);
-      for (const message of [...over, ...alone, ...none, ...held, ...followed]) atRule.warn(result, message);
+      for (const message of [...eased, ...over, ...alone, ...none, ...held, ...followed]) atRule.warn(result, message);
     }
     collisions(atRule, result, everything);
     if (layered) orders.set(root, layerOrders.set(layer, order));
@@ -1807,8 +1809,10 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
    * one: no block writes it there, and the text of the defaults or of the second modifier's block stays. And `held`, under
    * 'var': those for a member that one takes from a composite with no property for it, and the other changes there.
    * And `followed`, under 'var': those for such a member where the one that writes it points nothing, and the other gives it
-   * back by what it says of a composite on the way. `strayed` are the properties that have a sentence already, and `mended`
-   * those with a line of `repaired`: a token for the member alone is no way out there.
+   * back by what it says of a composite on the way. And `eased`: those of `back` for a line that only `repaired` wrote. They
+   * never stop a build: the value was wrong before that line too, and `alone` said it with a warning. `strayed` are the
+   * properties that have a sentence already, and `mended` those with a line of `repaired`: a token for the member alone is no
+   * way out there.
    * ponytail: pairs of modifiers only; what takes three to show is not reported.
    */
   function givenBack(
@@ -1818,12 +1822,12 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     texts: Texts,
     reads: ReturnType<typeof reading>,
     strayed: Set<string>,
-    mended: Set<string>,
-  ): { back: string[]; over: string[]; alone: string[]; none: string[]; held: string[]; followed: string[] } {
+    mended: Mended,
+  ): { back: string[]; eased: string[]; over: string[]; alone: string[]; none: string[]; held: string[]; followed: string[] } {
     const resolver = collection.resolver!;
     const { lightDark, input, spelled, typeOf, at, textOf, stands } = reads;
     type Found = Map<string, { props: string[]; first: string; second: string; advice: string }>;
-    const [found, over, alone, none, held, followed]: Found[] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Map()];
+    const [found, eased, over, alone, none, held, followed]: Found[] = Array.from({ length: 7 }, () => new Map());
     const tell = (all: Found, prop: string, owner: string, first: string, second: string, advice: string) => {
       // All but `found` have one sentence for a token and a pair: its members come last, and theirs is the advice that holds for all.
       const key = [owner, first, second, all === found ? advice : ''].join('\0');
@@ -1883,7 +1887,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           .some(({ to }) => Object.values(resolver.dependsOn(referencePath(ownerOf(`${collection.name}.${to}`).owner))).flat().length > 0);
       // One modifier written with light-dark() refuses the chain for all of them.
       const advice = mended.has(prop)
-        ? `${WRITE_OUT}, and use bind: 'chain'`
+        ? writeOut(lightDark)
         : rest.length > 0 || BLOCK_TYPES.has(type ?? '')
           ? "bind: 'chain' does not chain a text style or a member: give the member a token of its own"
           : lightDark.length > 0
@@ -1933,7 +1937,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           const lost =
             (references === 'resolve' || on.direct.includes(silent.name)) &&
             [...said.get(writer.name)!].some(([context, text]) => back.some((b) => !right(text, writer, context, silent, b)));
-          if (lost) tell(found, prop, owner, writer.name, silent.name, advice);
+          if (lost) tell(mended.get(prop)?.has(writer.name) ? eased : found, prop, owner, writer.name, silent.name, advice);
           else if (references === 'var') tellHeld(writer, silent, back);
         }
       }
@@ -1950,13 +1954,20 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       }
     }
     // One message for a property: a `followed` one is said where no other names it.
-    const known = new Set([...strayed, ...[found, over, alone, none, held].flatMap((all) => [...all.values()].flatMap((f) => f.props))]);
+    const known = new Set([
+      ...strayed,
+      ...[found, eased, over, alone, none, held].flatMap((all) => [...all.values()].flatMap((f) => f.props)),
+    ]);
     const words = (props: string[]) => `${props.join(' and ')} ${props.length > 1 ? 'change' : 'changes'}`;
-    return {
-      back: [...found.values()].map(({ props, first, second, advice }) => {
+    const [back, softly] = [found, eased].map((all) =>
+      [...all.values()].map(({ props, first, second, advice }) => {
         const them = props.length > 1 ? 'them' : 'it';
         return `[@toghen/postcss] ${words(props)} under '${first}', and '${second}' gives ${them} back as by default, so the block of '${second}' leaves ${them} out: where both apply, the value of '${first}' stays. ${advice}, or declare the combination yourself.`;
       }),
+    );
+    return {
+      back,
+      eased: softly,
       over: [...over.values()].map(
         ({ props, first, second, advice }) =>
           `[@toghen/postcss] ${words(props)} under '${first}' and '${second}', and the later block wins where both apply, with a value that is not the one of the two together. ${advice}, or declare the combination yourself.`,
@@ -1977,7 +1988,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         const left = props.filter((prop) => !known.has(prop));
         if (left.length === 0) return [];
         const [them, come] = left.length > 1 ? ['them', 'come'] : ['it', 'comes'];
-        return `[@toghen/postcss] ${words(left)} under '${first}', and ${come} from a composite that has no property for ${them}. '${second}' changes a composite on the way there, or points to another, and gives ${them} the value by default, so the block of '${second}' leaves ${them} out: where both apply, the value of '${first}' stays. ${WRITE_OUT}, and use bind: 'chain', or declare the combination yourself.`;
+        return `[@toghen/postcss] ${words(left)} under '${first}', and ${come} from a composite that has no property for ${them}. '${second}' changes a composite on the way there, or points to another, and gives ${them} the value by default, so the block of '${second}' leaves ${them} out: where both apply, the value of '${first}' stays. ${writeOut(lightDark)}, or declare the combination yourself.`;
       }),
     };
   }
@@ -2939,6 +2950,10 @@ const BLOCK_TYPES = new Set(['typography']);
 /** The way out for a member that comes from a composite with no property for it, and that no block can say. */
 const WRITE_OUT = 'Write out, member by member, its token and each composite behind it, with a token for each value';
 
+/** The same beside another modifier. The chain is refused in a collection with a modifier written with light-dark(). */
+const writeOut = (lightDark: ModeModifier[]) =>
+  `${WRITE_OUT}, ${lightDark.length > 0 ? 'spell the modifiers with a selector or an at-rule, ' : ''}and use bind: 'chain'`;
+
 /**
  * A declaration `declarations` writes, and the token whose description goes above it, if any.
  * `groupsOf` names the token whose groups' descriptions go above it, where that is earlier than
@@ -2949,6 +2964,8 @@ type Written = { prop: string; value: string; token?: string; groupsOf?: string;
 
 /** The text written for a property, by modifier and context. */
 type Texts = Map<string, Map<string, Map<string, string>>>;
+/** The properties that a block holds only because the text of the defaults is wrong there, each with the modifiers. */
+type Mended = Map<string, Set<string>>;
 
 /**
  * One declaration a mixin writes: the property, the path it reads, and what it reads there. `own` is the

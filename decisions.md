@@ -1300,3 +1300,35 @@ Dark points `card.border` at `line.thick`, and compact changes the colour of `li
 **Not measured:** no browser was opened. `light-dark()` and `@toghen declare` were tried in tests only, not at random.
 
 **Noticed, not fixed:** the older messages about two modifiers advise "give the member a token of its own" for a member taken from a composite too. That advice does not help while the token still refers to the whole composite, as the entry of answer 3a says. Only the members this change writes get the other advice.
+
+## Checked: a member wrong under one modifier alone, and two silences beside answer 3a (26 December 2026)
+
+**Status:** built, not released. A second reading of the entry above.
+
+**Repaired:**
+
+- **A right value was taken away beside `light-dark()`.** The pairs of contexts were not asked about where the other modifier is written with `light-dark()`. Compact changes `c` and gives `line.thin` the colour `{e}`. Dark, written with `light-dark()`, comes later and gives `line.thin` the colour `{c}` again. The `var(--c)` at `:root` was right for `card.border` with both, and compact's new line held `var(--e)`. The line is now left out there, with the warning. Such a modifier has no line for a member, also where it changes the member's value through a pair.
+- **A build that passed under `onUnresolved: 'throw'` could stop.** Dark's block holds the new line, and compact gives `card.border` a width of its own, the one by default. Before, the message was that neither changes it alone, a warning. With the line it became *gives it back as by default*, which goes through `onUnresolved`. For a member that a block writes only for this reason, that message is now always a warning.
+- **A way out that could not be taken.** Beside a modifier written with `light-dark()` the new messages advised `bind: 'chain'`, which is refused there, or left it out where it is needed. They now say to spell the modifiers with a selector or an at-rule first. Where `light-dark()` itself takes no member, writing the tokens out is enough, and a test checks it.
+
+**Measured** with a second script, which asks lib's resolver for the right value and has a cascade of its own. Borders and transitions at random, two modifiers, 1200 stylesheets under `'var'` without the chain:
+
+| | Before | After |
+|---|---|---|
+| Wrong values, one modifier away from its default | 1029 | 946 |
+| Wrong values, two away | 2639 | 2574 |
+| Members wrong by their own text and not named, one away | 41 | 0 |
+| The same, two away | 64 | 0 |
+
+- **On one element:** the CSS changed in 61 stylesheets. 148 values went from wrong to right, and none from right to wrong.
+- **On an element inside another,** the entry above says none went from right to wrong. It set both modifiers on the inner element. With only one of them set there, 178 values went from wrong to right, and 18 from right to wrong, 15 of them with no message. Compact, the later modifier, is on the outer element and points `card.border` at a border of 5px. Dark is on the inner one, and its new line replaces the inherited 5px. Any token that both modifiers change does the same in the plain form, and the chain does not take members. It is a question for the maintainer.
+- **The way out:** right in every combination for the 88 members named, and for 53 more beside `light-dark()`.
+- **False alarms:** 2 new ones. In one the shown value is right by chance. In the other the value is a `max()`, which the core leaves as text, so it is not found equal to a plain length.
+- **Under `'throw'`,** 5 stylesheets that stopped now pass with a warning, and none the other way. The modifier that gave the value back now has a line, so the message is the one of the later block.
+- **With `light-dark()`** for one of the two modifiers, 800 stylesheets: 95 values from wrong to right on one element, none back.
+- **With `bind: 'chain'`,** 200 stylesheets: 47 values from wrong to right, none back. **Three modifiers,** 120 stylesheets: 14 and none. **Under `'resolve'`,** 80 stylesheets: the same byte for byte.
+- **lib's five example documents and the tokens of `@toghen/ui`,** 96 runs: the CSS and the warnings are the same.
+
+**Not measured:** no browser was opened. `@toghen declare` has tests only.
+
+**Noticed, not fixed:** beside a modifier written with `light-dark()`, a value can still be wrong with nothing said. Compact gives `line.thick` a literal colour, and a later dark gives it `{c}` again and changes `c`. Compact's literal stays where both apply. It is so for the token and for the members taken from it, and was so before.

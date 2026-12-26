@@ -1328,6 +1328,102 @@ describe("a member taken from a composite with no property for it, where the tex
     ]);
   });
 
+  it('does not stop a build where the line written for that reason stays beside a second modifier', async () => {
+    // dark's line follows `v`, which compact changes, and compact gives `card.border` a width of its own, the one by default
+    const base = { ...lines, v: dimension(px(2)) };
+    const dark = { w: dimension(px(1)), line: { thin: border('{v}') } };
+    const compact = { v: dimension(px(4)), card: { border: border(px(2)) } };
+    for (const order of orders) {
+      const out = await build(document(base, dark, compact, order), { onUnresolved: 'throw' });
+      assert.equal(out.shown('--card-border-width', THEME), '2px');
+      assert.equal(out.shown('--card-border-width', THEME, DENSE), '4px');
+      assert.deepEqual(
+        out.warnings.filter((w) => w.includes('--card-border-width')),
+        [
+          `[@toghen/postcss] --card-border-width changes under 'theme', and 'density' gives it back as by default, so the block of 'density' leaves it out: where both apply, the value of 'theme' stays. ${CHAINED}`,
+        ],
+      );
+    }
+  });
+
+  it('still reports a value given back where another modifier varies the member', async () => {
+    const dark = { w: dimension(px(1)), line: { thin: border('{v}') } };
+    const d = document({ ...lines, v: dimension(px(2)) }, dark, { v: dimension(px(4)), card: { border: border(px(2)) } });
+    (d.modifiers as any).mood = {
+      default: 'calm',
+      contexts: { calm: [], wild: [{ card: { border: border(px(3)) } }] },
+      $extensions: spelled('mood', 'wild'),
+    };
+    (d.resolutionOrder as any).splice(2, 0, { $ref: '#/modifiers/mood' });
+    // what goes through the option is not there without it
+    for (const [onUnresolved, writers] of [
+      ['warn', ['mood', 'theme']],
+      ['ignore', ['theme']],
+    ] as const) {
+      const { warnings } = await build(d, { onUnresolved });
+      const said = warnings.flatMap((w) => /--card-border-width changes under '(\w+)', and 'density' gives it back/.exec(w)?.[1] ?? []);
+      assert.deepEqual(said, writers);
+    }
+  });
+
+  // dark gives `line.thin` again as it is by default, and comes last: no border varies under it
+  const tint = (v: number) => ({ $type: 'color', $value: srgb(v) });
+  const lit = (compact: Tokens, dark: Tokens = {}) => {
+    const thin = { line: { thin: border(px(1), '{c}') } };
+    const d = document(
+      { bg: tint(1), c: tint(0.2), e: tint(0.2), ...thin, card: { border: to('line.thin') } },
+      { bg: tint(0), ...thin, ...dark },
+      compact,
+      orders[1],
+    );
+    (d.modifiers as any).theme.$extensions = { 'com.toghen': { css: { lightDark: { light: 'light', dark: 'dark' } } } };
+    return d;
+  };
+  const SPELLED = `${OUT}, spell the modifiers with a selector or an at-rule, and use bind: 'chain'`;
+
+  it('is left as it was where the line would undo a modifier written with light-dark()', async () => {
+    // with dark, the colour is `{c}`, which the text of the defaults follows, and compact's line would hold another
+    for (const [compact, dark] of [
+      [{ c: tint(0.4), line: { thin: border(px(1), '{e}') } }, {}],
+      // dark changes `c` too, and still has no line of its own for the member
+      [{ c: tint(0.4), line: { thin: border(px(1), srgb(0.2)) } }, { c: tint(0.4) }],
+    ]) {
+      const out = await build(lit(compact, dark), { onUnresolved: 'warn' });
+      assert.doesNotMatch(out.css.split(DENSE)[1], /--card-border-color/);
+      assert.ok(
+        out.warnings.includes(
+          `[@toghen/postcss] --card-border-color is wrong in context 'compact' of 'density'. It comes from a composite that has no property for it, has the value by default there, and is written with a token that changes there. No line repairs it: where 'theme' applies too, it would take a right value away. ${SPELLED}, or declare it yourself.`,
+        ),
+      );
+    }
+  });
+
+  it('does not advise the chain alone beside a modifier written with light-dark(), which refuses it', async () => {
+    const out = await build(lit({ line: { thin: border(px(1), srgb(0.4)) } }), { onUnresolved: 'warn' });
+    assert.deepEqual(
+      out.warnings.filter((w) => w.includes('--card-border-color')),
+      [followed('--card-border-color').replace(CHAINED, `${SPELLED}, or declare the combination yourself.`)],
+    );
+  });
+
+  it('is right without the chain where light-dark() takes no member, once written out', async () => {
+    const written = {
+      c: tint(0.2),
+      d: tint(0.4),
+      own: { ...apart('thin', px(1), '{c}'), ...apart('card', '{own.thin.w}', '{own.thin.c}') },
+      line: { thin: own('thin') },
+      card: { border: own('card') },
+    };
+    const d = document(written, { c: tint(1), d: tint(0.2), own: { thin: { c: tint(0) } } });
+    (d.modifiers as any).theme.contexts.dark[0].own.thin.c.$value = '{d}';
+    (d.modifiers as any).theme.$extensions = { 'com.toghen': { css: { lightDark: { light: 'light', dark: 'dark' } } } };
+    const { css, warnings } = await build(d);
+    assert.match(css, /--own-thin-c: light-dark\(var\(--c\), var\(--d\)\)/);
+    assert.match(css, /--own-card-c: var\(--own-thin-c\)/);
+    assert.match(css, /--card-border-color: var\(--own-card-c\)/);
+    assert.deepEqual(warnings, []);
+  });
+
   it('is not said of a property that another message names, for another modifier too', async () => {
     const base = { line: { thin: border(px(1)), thick: border(px(1)) }, card: { border: to('line.thin') } };
     const d = document(base, { line: { thin: border(px(1), srgb(1)) } }, { line: { thin: border(px(3)) } }, orders[1]);
