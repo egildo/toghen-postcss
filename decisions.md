@@ -1255,3 +1255,48 @@ Dark points `card.border` at `line.thick`, and compact changes the colour of `li
 **Measured** with Lightning CSS 1.33.0, Bun 1.4.5 and 1.5.0, Rspack 2.3.7 and Vite 8.4.6, with the code of the guide and the released 0.4.2, on a small stylesheet with one import.
 
 **Not measured:** no browser was opened. Parcel and Turbopack were not run. The test runs the script only, not the code for Bun, Rspack and Vite.
+
+## Built: a member wrong under one modifier alone, and two silences beside answer 3a (26 December 2026)
+
+**Status:** built, not released. Answers 5 and 4 of the six questions that followed the nine, both *a*. It closes the two lines of *Noticed, not fixed* in the entry of answer 3a, and the one in *Checked: answers 2a and 3a*.
+
+**The rulings:**
+
+- **5a.** A context's block writes a member whose reference has moved, though its value is the same, as 35a does for a whole token. Where no line is right beside another modifier, a warning.
+- **4a.** Two silent cases beside 3a are warned of, and never more than warned of.
+
+**5a, under `references: 'var'`:**
+
+- **The cause:** 35a asks whether what a token refers to has another value, one reference away. A member taken from a composite with no property for it is written from further on. `card.border` is `{line.thin}`, whose width is `{w}`, 2px. Dark makes `w` 1px and that width `calc({w} * 2)`. The width of `line.thin` is the same, and the `var(--w)` at `:root` is not.
+- **Now** the text of the defaults is read with the values of the context, and the member is written where it gives another value than its own. It is written in that context's block only, also with `bind: 'chain'`, and by `@toghen declare`.
+- **Not written where it would undo another modifier.** Compact points `card.border` at `line.thick`, 5px, and its block comes before dark's. With both, compact's 5px is right, and dark's line would give 2px. The CSS stays as it was there, wrong under dark alone, and a warning says so. This is the cautious choice: 35a writes its line in such a case, and warns that the later one wins. It is a question for the maintainer.
+- **No pair for `light-dark()`,** which takes no member. The member is warned of. It shows only where the directive names a part of the collection, since a border that such a modifier varies refuses the modifier already.
+
+**4a, under `references: 'var'` without `bind`:** one message for both cases. In the first, `x.border` is `{card.frame}`, dark points `card.frame` from `line.thin` to `line.thick`, of the same width, and compact changes the width of `line.thin`. In the second, `card.border` is `{line.thin}` in every context, and two modifiers change `line.thin`. It is not given for a property that another message names.
+
+**What the build found:**
+
+- **The way out of 3a does not hold here.** With a token for each value, dark gives the token back as by default, and the same fault moves to that token. With `bind: 'chain'` as well it is right. The token itself has to be written out too, and not only the composites behind it: a modifier can point it elsewhere.
+- **A modifier can now have a line in one context and none in another.** The comparisons for two modifiers asked by modifier, and ask by context now.
+- **With the chain,** a later block of a default context can take the new line away, and `Cannot chain` does not name the member. The warning of 5a does.
+
+**Measured** in a simulated cascade, on borders and transitions made at random that refer to one another, with two modifiers of two or three contexts. Each value shown was compared with the one of the same document with those contexts as its defaults. 1600 stylesheets under `'var'` without the chain:
+
+| | Before | After |
+|---|---|---|
+| Wrong values, one modifier away from its default | 1138 | 1064 |
+| Wrong values, two away | 2591 | 2519 |
+| Properties wrong by their own text and not named, one away | 36 | 0 |
+| The same, two away | 85 | 0 |
+
+- **The CSS** changed in 61 stylesheets, and grew by 0.14 % over all. 146 values went from wrong to right on one element, and none from right to wrong. The wrong values that are left are named, or follow a token that is wrong itself.
+- **New false alarms:** none in these. An earlier series of 300 had one, on a member whose text is wrong and whose shown value is right by chance.
+- **The way out:** right in every combination for the 76 members named.
+- **Nested elements,** in the stylesheets that changed: 258 values from wrong to right, none from right to wrong. Earlier series had a few from right to wrong. In those looked at, the value was right by chance before: it was inherited, or follows a token that has a warning.
+- **With `bind: 'chain'`,** 300 stylesheets: 6 changed, 10 values from wrong to right, none back, nothing wrong by its own text and unsaid. **Under `'resolve'`,** 150 stylesheets: no difference in the CSS or in the warnings.
+- **Three modifiers,** 150 stylesheets: no value from right to wrong. 3 members were wrong and unsaid, which take three modifiers to show.
+- **lib's five example documents and the tokens of `@toghen/ui`,** 96 runs under every setting of `references`, `typography`, `composites` and `bind`: the CSS is the same byte for byte, and so are the warnings.
+
+**Not measured:** no browser was opened. `light-dark()` and `@toghen declare` were tried in tests only, not at random.
+
+**Noticed, not fixed:** the older messages about two modifiers advise "give the member a token of its own" for a member taken from a composite too. That advice does not help while the token still refers to the whole composite, as the entry of answer 3a says. Only the members this change writes get the other advice.

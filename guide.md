@@ -856,7 +856,7 @@ Without the option, the build also says when one modifier changes a token and a 
 
 This one stops the build under `onUnresolved: 'throw'`.
 
-Four more are only warnings. Under `references: 'var'`, both modifiers can write a value of their own, and the later block, also that of its default context, takes the earlier one's away:
+Six more are only warnings. Under `references: 'var'`, both modifiers can write a value of their own, and the later block, also that of its default context, takes the earlier one's away:
 
 ```text
 [@toghen/postcss] --surface-stripe changes under 'theme' and 'density', and the later block wins where both apply, with a value that is not the one of the two together. Use bind: 'chain', or declare the combination yourself.
@@ -876,13 +876,27 @@ A token can also have no value in one context, where the other modifier gives it
 
 Giving the token a value under dark is the simpler way out.
 
-Last, under `references: 'var'`, dark can point a border at a whole other border, and compact can change that one. `line.thick` has no property for its colour, since `thick` is no border property. So dark's block holds the colour itself, and no `var()` follows compact:
+Under `references: 'var'`, dark can also point a border at a whole other border, and compact can change that one. `line.thick` has no property for its colour, since `thick` is no border property. So dark's block holds the colour itself, and no `var()` follows compact:
 
 ```text
 [@toghen/postcss] --card-border-color changes under 'theme', which takes it from a composite that has no property for it, and 'density' changes that composite: the block of 'theme' holds the value without 'density', and it stays where both apply. Write that composite out member by member, with a token for each value that changes, or declare the combination yourself.
 ```
 
 Give `line.thick` the colour `{ink.thick}`, and let compact change `ink.thick`. Dark's block then holds `var(--ink-thick)`, which follows.
+
+The same border can go wrong where the modifier that gives the value by default is left out. `card.border` is `{line.thin}` in every context. Compact makes `line.thin` 3px wide, and dark gives it whole again, with another colour and the width it has by default:
+
+```text
+[@toghen/postcss] --card-border-width changes under 'density', and comes from a composite that has no property for it. 'theme' changes a composite on the way there, or points to another, and gives it the value by default, so the block of 'theme' leaves it out: where both apply, the value of 'density' stays. Write out, member by member, its token and each composite behind it, with a token for each value, and use bind: 'chain', or declare the combination yourself.
+```
+
+Give `line.thin` the width `{thin.width}`, and `card.border` the width `{card.width}`, which is `{thin.width}`. Do the same for the other members. Compact and dark then change `thin.width`, and `bind: 'chain'` combines the two.
+
+Last, a member of such a border can be wrong in one context alone, and the line that repairs it would undo another modifier. The build then writes no line, and says so. The way out is the same:
+
+```text
+[@toghen/postcss] --card-border-width is wrong in context 'dark' of 'theme'. It comes from a composite that has no property for it, has the value by default there, and is written with a token that changes there. No line repairs it: where 'density' applies too, it would take a right value away. Write out, member by member, its token and each composite behind it, with a token for each value, and use bind: 'chain', or declare it yourself.
+```
 
 ## Theme a system with a map
 

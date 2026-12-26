@@ -13,6 +13,7 @@ import {
   normalizeColorToSRGB01,
   normalizeLineHeight,
   fontFamilyNames,
+  normalizeTokenValue,
   referencesIn,
   literalText,
   referencePath,
@@ -1245,7 +1246,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
             }
             return holder === undefined;
           })
-          .filter(([, member]) => (!onlyChanged || varies(member, mode, base!)) && (!only || only(member)))
+          .filter(([, member]) => (!onlyChanged || varies(member, mode, base!) || strays(member, base!, mode)) && (!only || only(member)))
           .map(([prop, member, token]) => ({
             prop,
             value: declared(atRule, result, member, mode),
@@ -1518,19 +1519,67 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       ]),
     );
     const changedBy = new Map<string, string[]>();
+    // The tokens a modifier varies: not the same CSS in all its contexts, the others at their defaults. Each context is
+    // compared with every other: `varies` can hold between two that both match the first.
+    // With chains and `var()`, a token is in the blocks of every modifier it depends on, which the comparison can miss.
+    const variedBy = (modifier: ModeModifier, lookup: string) => {
+      const depends = references === 'var' ? plan?.dependsOn(lookup) : undefined;
+      if (depends) return depends.includes(modifier.name);
+      const modes = modifier.contexts.map((context) => collection.modeNamed(`${modifier.name}=${context}`));
+      return modes.some((m, i) => modes.slice(0, i).some((n) => varies(lookup, m, n)));
+    };
+    const reads =
+      collection.resolver &&
+      reading(
+        collection,
+        modifiers.filter((m) => !refused.has(m.name)),
+      );
+    // The members the text of the defaults shows wrong in a context, that no block writes, and why.
+    const strayed = new Map<string, string>();
+    // And those that the block of a context does write for that reason.
+    const mended = new Set<string>();
+    const stray = (lookup: string, modifier: ModeModifier, context: string, why: string) => {
+      const prop = propertyName(lookup);
+      if (!strayed.has(prop))
+        strayed.set(
+          prop,
+          `[@toghen/postcss] ${prop} is wrong in context '${context}' of '${modifier.name}'. It comes from a composite that has no property for it, has the value by default there, and is written with a token that changes there. No line repairs it: ${why}. ${WRITE_OUT}${reads!.lightDark.length > 0 ? '' : ", and use bind: 'chain'"}, or declare it yourself.`,
+        );
+    };
+    /**
+     * Whether a context's block holds a member that its modifier does not vary, since the text of the defaults shows another
+     * value there. Not where the line would take a value away that is right beside a context of another modifier.
+     * ponytail: pairs of modifiers only, as in `givenBack`.
+     */
+    const repaired = (lookup: string, modifier: ModeModifier, context: string) => {
+      const mode = collection.modeNamed(`${modifier.name}=${context}`);
+      if (!strays(lookup, defaults, mode)) return false;
+      const { input, spelled, textOf, stands } = reads!;
+      const line = textOf(lookup, mode)!;
+      const harmed = modifiers.find((other) => {
+        if (other === modifier || refused.has(other.name) || getLightDark(other)) return false;
+        const writes = variedBy(other, lookup);
+        const later = writes && modifiers.indexOf(other) > modifiers.indexOf(modifier);
+        const wrong = spelled(other).some((c) => {
+          const from = writes ? collection.modeNamed(`${other.name}=${c}`) : defaults;
+          const both = { ...input(modifier, context), ...input(other, c) };
+          const shown = textOf(lookup, from);
+          if (shown === undefined) return false;
+          return later ? !stands(shown, lookup, from, both) : stands(shown, lookup, from, both) && !stands(line, lookup, mode, both);
+        });
+        // A later line wins over this one, so this one harms nothing. Without the chain `givenBack` says where that is wrong.
+        if (later && wrong && plan) stray(lookup, modifier, context, `where '${other.name}' writes it too, its later line wins`);
+        return wrong && !later;
+      });
+      if (!harmed) mended.add(propertyName(lookup));
+      else stray(lookup, modifier, context, `where '${harmed.name}' applies too, it would take a right value away`);
+      return !harmed;
+    };
 
     for (const modifier of modifiers) {
       // Written with light-dark(): no blocks, no sublayer, and no spelling to ask for (its pairs are in the defaults).
       if (getLightDark(modifier)) continue;
-      // The tokens this modifier varies: not the same CSS in all its contexts, the others at their defaults. Each context is
-      // compared with every other: `varies` can hold between two that both match the first.
-      const modes = modifier.contexts.map((context) => collection.modeNamed(`${modifier.name}=${context}`));
-      const compared = (lookup: string) => modes.some((m, i) => modes.slice(0, i).some((n) => varies(lookup, m, n)));
-      // With chains and `var()`, a token is in the blocks of every modifier it depends on, which the comparison can miss.
-      const varied = (lookup: string) => {
-        const depends = references === 'var' ? plan?.dependsOn(lookup) : undefined;
-        return depends ? depends.includes(modifier.name) : compared(lookup);
-      };
+      const varied = (lookup: string) => variedBy(modifier, lookup);
       let introduced = false;
       const own: ChildProps[] = [];
       // One spelling for two contexts: with the default, it names the other one, and the default
@@ -1572,7 +1621,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           path,
           mode,
           undefined,
-          varied,
+          (lookup) => varied(lookup) || repaired(lookup, modifier, context),
           plan && ((lookup) => plan.write(lookup, modifier.name, context)),
           plan?.lookups,
           members,
@@ -1622,35 +1671,35 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         }
       }
     }
+    for (const { name, pair } of accepted) {
+      const modifier = modifiers.find((m) => m.name === name)!;
+      for (const { who } of inRoot)
+        for (const context of [pair.light, pair.dark])
+          if (who && strays(who, defaults, collection.modeNamed(`${name}=${context}`)))
+            stray(who, modifier, context, 'light-dark() takes no member');
+    }
+    for (const message of strayed.values()) atRule.warn(result, message);
     if (!plan && collection.resolver) {
       const writing = modifiers.filter((m) => !refused.has(m.name));
-      const { back, over, alone, none, held } = givenBack(collection, writing, everything, texts);
+      const { back, over, alone, none, held, followed } = givenBack(
+        collection,
+        writing,
+        everything,
+        texts,
+        reads!,
+        new Set(strayed.keys()),
+        mended,
+      );
       for (const message of back) report(atRule, result, message);
-      for (const message of [...over, ...alone, ...none, ...held]) atRule.warn(result, message);
+      for (const message of [...over, ...alone, ...none, ...held, ...followed]) atRule.warn(result, message);
     }
     collisions(atRule, result, everything);
     if (layered) orders.set(root, layerOrders.set(layer, order));
     return blocks;
   }
 
-  /**
-   * The sentences for what one modifier changes and a second gives back as it is by default. The blocks of the second leave
-   * such a token out, as they do any it does not vary, so where both apply the text of the first stays. The resolver says
-   * what the two give together, for each property written and each pair of modifiers, and it is compared with what that
-   * text is there: under 'var' it follows what it refers to. `modifiers` are in the order they win in.
-   * And `over`, under 'var': the sentences for a line of a later block that wins over an earlier one with a value the two
-   * together do not have. And `alone`: those for what neither modifier changes alone and the two change together, which no
-   * block of theirs writes. And `none`: those for a context in which a token has no value, where a second modifier gives it
-   * one: no block writes it there, and the text of the defaults or of the second modifier's block stays. And `held`, under
-   * 'var': those for a member that one takes from a composite with no property for it, and the other changes there.
-   * ponytail: pairs of modifiers only; what takes three to show is not reported.
-   */
-  function givenBack(
-    collection: Collection,
-    modifiers: ModeModifier[],
-    everything: Written[],
-    texts: Texts,
-  ): { back: string[]; over: string[]; alone: string[]; none: string[]; held: string[] } {
+  /** What the comparisons of `contexts` with the resolver ask: the value of a token or a text under an input. */
+  function reading(collection: Collection, modifiers: ModeModifier[]) {
     const resolver = collection.resolver!;
     const lightDark = modifiers.filter((m) => getLightDark(m));
     // One color-scheme sets every modifier written with light-dark(): each is on the side of the one asked for.
@@ -1704,18 +1753,6 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         return undefined;
       }
     };
-    /**
-     * The tokens from the one asked for to the one whose value its text is written from. They are two or more for a member of
-     * a token that is one reference to a composite with no property for it (see `withVars`): the text follows what the last
-     * one refers to, and none of the tokens themselves.
-     */
-    const writtenFrom = (who: string, mode: string): string[] => {
-      const { owner, rest } = ownerOf(who);
-      const whole = rest.length > 0 && system.referencesOf(owner, mode).find((ref) => ref.at === '' && !ref.interpolated);
-      if (!whole) return [owner];
-      const target = [whole.to, ...rest].join('.');
-      return propertyOf(target, mode) ? [owner] : [owner, ...writtenFrom(target, mode)];
-    };
     // The system of an input, built once for all that is asked of it.
     const togethers = new Map<string, DesignSystem>();
     /** Whether a text written for `who` in `mode` is its value where an input applies: each `var()` is read there. */
@@ -1756,8 +1793,37 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         return false;
       }
     };
+    return { lightDark, input, spelled, typeOf, at, textOf, stands };
+  }
+
+  /**
+   * The sentences for what one modifier changes and a second gives back as it is by default. The blocks of the second leave
+   * such a token out, as they do any it does not vary, so where both apply the text of the first stays. The resolver says
+   * what the two give together, for each property written and each pair of modifiers, and it is compared with what that
+   * text is there: under 'var' it follows what it refers to. `modifiers` are in the order they win in.
+   * And `over`, under 'var': the sentences for a line of a later block that wins over an earlier one with a value the two
+   * together do not have. And `alone`: those for what neither modifier changes alone and the two change together, which no
+   * block of theirs writes. And `none`: those for a context in which a token has no value, where a second modifier gives it
+   * one: no block writes it there, and the text of the defaults or of the second modifier's block stays. And `held`, under
+   * 'var': those for a member that one takes from a composite with no property for it, and the other changes there.
+   * And `followed`, under 'var': those for such a member where the one that writes it points nothing, and the other gives it
+   * back by what it says of a composite on the way. `strayed` are the properties that have a sentence already, and `mended`
+   * those with a line of `repaired`: a token for the member alone is no way out there.
+   * ponytail: pairs of modifiers only; what takes three to show is not reported.
+   */
+  function givenBack(
+    collection: Collection,
+    modifiers: ModeModifier[],
+    everything: Written[],
+    texts: Texts,
+    reads: ReturnType<typeof reading>,
+    strayed: Set<string>,
+    mended: Set<string>,
+  ): { back: string[]; over: string[]; alone: string[]; none: string[]; held: string[]; followed: string[] } {
+    const resolver = collection.resolver!;
+    const { lightDark, input, spelled, typeOf, at, textOf, stands } = reads;
     type Found = Map<string, { props: string[]; first: string; second: string; advice: string }>;
-    const [found, over, alone, none, held]: Found[] = [new Map(), new Map(), new Map(), new Map(), new Map()];
+    const [found, over, alone, none, held, followed]: Found[] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Map()];
     const tell = (all: Found, prop: string, owner: string, first: string, second: string, advice: string) => {
       // All but `found` have one sentence for a token and a pair: its members come last, and theirs is the advice that holds for all.
       const key = [owner, first, second, all === found ? advice : ''].join('\0');
@@ -1796,17 +1862,19 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         }
         return standsWith(text, m, context, other, second);
       };
-      /** Tells of a member that `m` takes from a composite with no property for it, where `other` changes that composite. */
+      /**
+       * Tells of a member that the block of `m` takes from a composite with no property for it, where a context of `other`
+       * makes it wrong: `held` where `m` points a token on the way to that composite, and `followed` where it does not.
+       */
       const tellHeld = (m: ModeModifier, other: ModeModifier, contexts: string[]) => {
-        const wrong = [...said!.get(m.name)!].some(
-          ([context, text]) =>
-            // `m` gives a token that points on; where it only changes the last one, it points nothing at a composite.
-            writtenFrom(who, collection.modeNamed(`${m.name}=${context}`))
-              .slice(0, -1)
-              .some((token) => resolver.dependsOn(referencePath(token)).direct.includes(m.name)) &&
-            contexts.some((second) => !standsWith(text, m, context, other, second)),
-        );
-        if (wrong) tell(held, prop, owner, m.name, other.name, '');
+        const wrong = [...said!.get(m.name)!].flatMap(([context, text]) => {
+          const way = writtenFrom(who, collection.modeNamed(`${m.name}=${context}`)).slice(0, -1);
+          return way.length > 0 && contexts.some((second) => !standsWith(text, m, context, other, second)) ? [way] : [];
+        });
+        if (wrong.length === 0) return;
+        // `m` gives a token that points on; where it only changes the last one, it points nothing at a composite.
+        const points = wrong.flat().some((token) => resolver.dependsOn(referencePath(token)).direct.includes(m.name));
+        tell(points ? held : followed, prop, owner, m.name, other.name, '');
       };
       // Under 'resolve' the chain is refused where a value refers to a token that a modifier changes: see `chains`.
       const refers = () =>
@@ -1814,8 +1882,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           .flatMap((value) => referencesIn(value))
           .some(({ to }) => Object.values(resolver.dependsOn(referencePath(ownerOf(`${collection.name}.${to}`).owner))).flat().length > 0);
       // One modifier written with light-dark() refuses the chain for all of them.
-      const advice =
-        rest.length > 0 || BLOCK_TYPES.has(type ?? '')
+      const advice = mended.has(prop)
+        ? `${WRITE_OUT}, and use bind: 'chain'`
+        : rest.length > 0 || BLOCK_TYPES.has(type ?? '')
           ? "bind: 'chain' does not chain a text style or a member: give the member a token of its own"
           : lightDark.length > 0
             ? "Spell the modifiers with a selector or an at-rule and use bind: 'chain'"
@@ -1826,8 +1895,9 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       const mode = collection.getDefaultMode();
       const plain = textOf(who, mode);
       // The contexts in which it has a value with the others at their defaults, or has none. One a set gives a value always has one.
+      const lineless = (m: ModeModifier) => spelled(m).filter((c) => !said?.get(m.name)?.has(c));
       const given = (m: ModeModifier, has = true) =>
-        spelled(m).filter((c) => (chain?.base !== undefined || at(who, input(m, c)) !== undefined) === has);
+        (has ? lineless(m) : spelled(m)).filter((c) => (chain?.base !== undefined || at(who, input(m, c)) !== undefined) === has);
       for (const m of plain === undefined ? [] : modifiers.filter((m) => depends.includes(m.name))) {
         for (const context of given(m, false)) {
           for (const other of modifiers) {
@@ -1841,7 +1911,7 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
           }
         }
       }
-      const able = modifiers.filter((m) => !said?.has(m.name) && depends.includes(m.name));
+      const able = modifiers.filter((m) => lineless(m).length > 0 && depends.includes(m.name));
       for (const [i, second] of able.entries()) {
         for (const first of able.slice(0, i)) {
           if (plain === undefined || (getLightDark(first) && getLightDark(second))) continue;
@@ -1853,11 +1923,11 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       }
       if (!said) continue;
       for (const silent of modifiers) {
-        if (said.has(silent.name) || !depends.includes(silent.name)) continue;
-        const back = spelled(silent);
+        const back = lineless(silent);
+        if (back.length === 0 || !depends.includes(silent.name)) continue;
         if (back.some((context) => at(who, input(silent, context)) !== usual)) continue;
         for (const writer of modifiers) {
-          if (!said.has(writer.name) || !depends.includes(writer.name)) continue;
+          if (writer === silent || !said.has(writer.name) || !depends.includes(writer.name)) continue;
           if (getLightDark(writer) && getLightDark(silent)) continue; // taken together already
           // Under 'var' a block writes the text, which follows what it refers to: only what the modifier itself gives is lost.
           const lost =
@@ -1879,6 +1949,8 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
         }
       }
     }
+    // One message for a property: a `followed` one is said where no other names it.
+    const known = new Set([...strayed, ...[found, over, alone, none, held].flatMap((all) => [...all.values()].flatMap((f) => f.props))]);
     const words = (props: string[]) => `${props.join(' and ')} ${props.length > 1 ? 'change' : 'changes'}`;
     return {
       back: [...found.values()].map(({ props, first, second, advice }) => {
@@ -1900,6 +1972,12 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
       held: [...held.values()].map(({ props, first, second }) => {
         const [them, holds, stays] = props.length > 1 ? ['them', 'values', 'they stay'] : ['it', 'value', 'it stays'];
         return `[@toghen/postcss] ${words(props)} under '${first}', which takes ${them} from a composite that has no property for ${them}, and '${second}' changes that composite: the block of '${first}' holds the ${holds} without '${second}', and ${stays} where both apply. Write that composite out member by member, with a token for each value that changes, or declare the combination yourself.`;
+      }),
+      followed: [...followed.values()].flatMap(({ props, first, second }) => {
+        const left = props.filter((prop) => !known.has(prop));
+        if (left.length === 0) return [];
+        const [them, come] = left.length > 1 ? ['them', 'come'] : ['it', 'comes'];
+        return `[@toghen/postcss] ${words(left)} under '${first}', and ${come} from a composite that has no property for ${them}. '${second}' changes a composite on the way there, or points to another, and gives ${them} the value by default, so the block of '${second}' leaves ${them} out: where both apply, the value of '${first}' stays. ${WRITE_OUT}, and use bind: 'chain', or declare the combination yourself.`;
       }),
     };
   }
@@ -2694,6 +2772,46 @@ export default function toghenPlugin(options: ToghenPluginOptions): Plugin {
     );
   }
 
+  /**
+   * The tokens from the one asked for to the one whose value its text is written from. They are two or more for a member of
+   * a token that is one reference to a composite with no property for it (see `withVars`): the text follows what the last
+   * one refers to, and none of the tokens themselves.
+   */
+  function writtenFrom(who: string, mode: string): string[] {
+    const { owner, rest } = ownerOf(who);
+    const whole = rest.length > 0 && system.referencesOf(owner, mode).find((ref) => ref.at === '' && !ref.interpolated);
+    if (!whole) return [owner];
+    const target = [whole.to, ...rest].join('.');
+    return propertyOf(target, mode) ? [owner] : [owner, ...writtenFrom(target, mode)];
+  }
+
+  /**
+   * Whether the text a member has in `base`, left standing in `mode`, shows a value there that is not the member's own.
+   * `varies` asks the token one reference away, and the text of a member taken from a composite with no property for it is
+   * written from further on. So this one reads the text: each token it refers to has its value in `mode`.
+   */
+  function strays(lookup: string, base: string, mode: string): boolean {
+    if (references !== 'var' || ownerOf(lookup).rest.length === 0) return false;
+    try {
+      const way = writtenFrom(lookup, base);
+      if (way.length === 1 || write(lookup, base) === write(lookup, mode)) return false;
+      const owner = way.at(-1)!;
+      const refs = system.referencesOf(owner, base);
+      if (refs.every(({ to }) => sameIn(to, base, mode))) return false;
+      let value = structuredClone(rawValue(owner, base));
+      for (const { at, to, interpolated, written } of refs) {
+        // One with no value there is written by no block, so its value in `base` stays.
+        const from = someToken(ownerOf(to).owner, mode) ? mode : base;
+        const there = valueAt(to, from);
+        value = setAt(value, at, interpolated ? (getAt(value, at) as string).split(written).join(spell(to, from, there)) : there);
+      }
+      const read = normalizeTokenValue(system.resolveToken(owner, base)!.$type!, value, owner);
+      return spell(lookup, mode, getAt(read, ownerOf(lookup).rest.join('.'))) !== write(lookup, mode, false);
+    } catch {
+      return false; // no value there, or none to compare with: reported where that mode is written
+    }
+  }
+
   /** Whether a token writes the same resolved CSS in two modes. Anything that fails to compare is a difference. */
   function sameIn(lookup: string, a: string, b: string): boolean {
     try {
@@ -2817,6 +2935,9 @@ function failure(path: string, mode: string | undefined, err: unknown, writing?:
  * core's type handlers when a second adapter needs it.
  */
 const BLOCK_TYPES = new Set(['typography']);
+
+/** The way out for a member that comes from a composite with no property for it, and that no block can say. */
+const WRITE_OUT = 'Write out, member by member, its token and each composite behind it, with a token for each value';
 
 /**
  * A declaration `declarations` writes, and the token whose description goes above it, if any.

@@ -1110,3 +1110,247 @@ describe("a member that one modifier takes from a composite with no property for
     }
   });
 });
+
+describe("a member taken from a composite with no property for it, where the text of the defaults or of another block stays, under 'var'", () => {
+  type Tokens = Record<string, unknown>;
+  const spelled = (name: string, context: string) => ({
+    'com.toghen': { css: { contexts: { [context]: { selector: `[data-${name}='${context}']` } } } },
+  });
+  const dimension = ($value: unknown) => ({ $type: 'dimension', $value });
+  const border = (width: unknown, ink: unknown = srgb(0.2)) => ({ $type: 'border', $value: { width, style: 'solid', color: ink } });
+  const to = (path: string) => ({ $type: 'border', $value: `{${path}}` });
+  const document = (base: Tokens, dark: Tokens, compact: Tokens = {}, order = ['theme', 'density']) =>
+    ({
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { base: { sources: [base] } },
+      modifiers: {
+        theme: { default: 'light', contexts: { light: [], dark: [dark] }, $extensions: spelled('theme', 'dark') },
+        density: { default: 'cosy', contexts: { cosy: [], compact: [compact] }, $extensions: spelled('density', 'compact') },
+      },
+      resolutionOrder: [{ $ref: '#/sets/base' }, ...order.map((name) => ({ $ref: `#/modifiers/${name}` }))],
+    }) as unknown as ResolverDocument;
+  const THEME = "[data-theme='dark']";
+  const DENSE = "[data-density='compact']";
+  const build = async (d: ResolverDocument, options: Partial<ToghenPluginOptions> = {}, css = '@toghen contexts ds;') => {
+    const out = await run(css, d, { references: 'var', ...options });
+    // `initial` is no value: a var() of it takes its fallback
+    const shown = (prop: string, ...on: string[]) => {
+      const world = worldScope(flatten(out.css), [':root', ...on]);
+      return evaluate(world[prop], Object.fromEntries(Object.entries(world).filter(([, v]) => v.trim() !== 'initial'))).trim();
+    };
+    return { ...out, shown };
+  };
+  const orders = [
+    ['theme', 'density'],
+    ['density', 'theme'],
+  ];
+  const OUT = 'Write out, member by member, its token and each composite behind it, with a token for each value';
+  const CHAINED = `${OUT}, and use bind: 'chain', or declare the combination yourself.`;
+
+  // `thin` is no border property, so `card.border` holds the width of `line.thin` itself
+  const lines = { w: dimension(px(2)), line: { thin: border('{w}'), thick: border(px(5)) }, card: { border: to('line.thin') } };
+  const halved = { w: dimension(px(1)), line: { thin: border('calc({w} * 2)') } };
+
+  it("is written in the context's block, though its value is the one by default", async () => {
+    for (const bind of [undefined, 'chain'] as const) {
+      const out = await build(document(lines, halved), { bind });
+      assert.equal(out.shown('--card-border-width', THEME), 'calc(1px * 2)');
+      assert.match(out.css, / --card-border-width: calc\(var\(--w\) \* 2\) \}$/);
+      assert.deepEqual(out.warnings, []);
+    }
+  });
+
+  it('is written by @toghen declare, with and without from', async () => {
+    const { css } = await build(
+      document(lines, halved),
+      {},
+      '.dark { @toghen declare ds.card, theme=dark; } .dark .light { @toghen declare ds.card, theme=light from theme=dark; }',
+    );
+    assert.equal(css, '.dark { --card-border-width: calc(var(--w) * 2); } .dark .light { --card-border-width: var(--w); }');
+  });
+
+  it('is left out where the text of the defaults gives the right value', async () => {
+    const larger = { ...lines, line: { thin: border('max({w}, 2px)') } };
+    for (const [base, dark] of [
+      // the text differs and the token it names changes, and the value it gives is the same
+      [larger, { w: dimension(px(1)), line: { thin: border('calc({w} * 2)') } }],
+      // the token it names does not change
+      [lines, { line: { thin: border(px(2)) } }],
+    ] as const) {
+      const out = await build(document(base, dark));
+      assert.doesNotMatch(out.css.split(THEME)[1] ?? '', /--card-border-width/);
+      assert.deepEqual(out.warnings, []);
+    }
+    const out = await build(document(lines, halved), { references: 'resolve' });
+    assert.doesNotMatch(out.css.split(THEME)[1], /--card-border-width/);
+  });
+
+  // the text a token takes when its composites are written out as the message says
+  const apart = (name: string, width: unknown, ink: unknown) => ({
+    [name]: { w: dimension(width), c: { $type: 'color', $value: ink } },
+  });
+  const own = (name: string) => border(`{own.${name}.w}`, `{own.${name}.c}`);
+
+  it('is left as it was, and warned of, where the line would undo another modifier, and the way out is right', async () => {
+    const compact = { card: { border: to('line.thick') } };
+    const d = () => document(lines, halved, compact, ['density', 'theme']);
+    const message = `[@toghen/postcss] --card-border-width is wrong in context 'dark' of 'theme'. It comes from a composite that has no property for it, has the value by default there, and is written with a token that changes there. No line repairs it: where 'density' applies too, it would take a right value away. ${OUT}, and use bind: 'chain', or declare it yourself.`;
+    for (const bind of [undefined, 'chain'] as const) {
+      const out = await build(d(), { bind });
+      assert.equal(out.shown('--card-border-width', THEME, DENSE), '5px');
+      assert.equal(out.shown('--card-border-width', THEME), '1px');
+      assert.deepEqual(out.warnings, [message]);
+    }
+    // where compact comes last its line stands, and the one of dark is written
+    const later = await build(document(lines, halved, compact));
+    assert.equal(later.shown('--card-border-width', THEME, DENSE), '5px');
+    assert.equal(later.shown('--card-border-width', THEME), 'calc(1px * 2)');
+    assert.deepEqual(later.warnings, []);
+
+    const written = {
+      w: dimension(px(2)),
+      own: { ...apart('thin', '{w}', srgb(0.2)), ...apart('thick', px(5), srgb(0.2)), ...apart('card', '{own.thin.w}', '{own.thin.c}') },
+      line: { thin: own('thin'), thick: own('thick') },
+      card: { border: own('card') },
+    };
+    const right = await build(
+      document(
+        written,
+        { w: dimension(px(1)), own: { thin: { w: dimension('calc({w} * 2)') } } },
+        { own: apart('card', '{own.thick.w}', '{own.thick.c}') },
+        ['density', 'theme'],
+      ),
+      { bind: 'chain' },
+    );
+    assert.equal(right.shown('--card-border-width', THEME), 'calc(1px * 2)');
+    assert.equal(right.shown('--card-border-width', DENSE), '5px');
+    assert.equal(right.shown('--card-border-width', THEME, DENSE), '5px');
+    assert.deepEqual(right.warnings, []);
+  });
+
+  it('is warned of, and no pair is written, for a modifier written with light-dark()', async () => {
+    const tint = (v: number) => ({ $type: 'color', $value: srgb(v) });
+    const d = document(
+      { c: tint(0.2), d: tint(0.4), line: { thin: border(px(1), '{c}') }, card: { border: to('line.thin') } },
+      { c: tint(1), d: tint(0.2), line: { thin: border(px(1), '{d}') } },
+    );
+    (d.modifiers as any).theme.$extensions = { 'com.toghen': { css: { lightDark: { light: 'light', dark: 'dark' } } } };
+    const out = await build(d, {}, '@toghen contexts ds.card;');
+    assert.match(out.css, /--card-border-color: var\(--c\) \}$/);
+    assert.deepEqual(out.warnings, [
+      `[@toghen/postcss] --card-border-color is wrong in context 'dark' of 'theme'. It comes from a composite that has no property for it, has the value by default there, and is written with a token that changes there. No line repairs it: light-dark() takes no member. ${OUT}, or declare it yourself.`,
+    ]);
+  });
+
+  const followed = (prop: string) =>
+    `[@toghen/postcss] ${prop} changes under 'density', and comes from a composite that has no property for it. 'theme' changes a composite on the way there, or points to another, and gives it the value by default, so the block of 'theme' leaves it out: where both apply, the value of 'density' stays. ${CHAINED}`;
+
+  it('is warned of where a modifier points a token on the way elsewhere and gives the value by default, and the way out is right', async () => {
+    // dark points `card.frame` at `line.thick`, of the same width, and compact changes the width of `line.thin`
+    const base = {
+      line: { thin: border(px(1)), thick: border(px(1), srgb(0.4)) },
+      card: { frame: to('line.thin') },
+      x: { border: to('card.frame') },
+    };
+    const written = {
+      own: {
+        ...apart('thin', px(1), srgb(0.2)),
+        ...apart('thick', px(1), srgb(0.4)),
+        ...apart('frame', '{own.thin.w}', '{own.thin.c}'),
+        ...apart('x', '{own.frame.w}', '{own.frame.c}'),
+      },
+      line: { thin: own('thin'), thick: own('thick') },
+      card: { frame: own('frame') },
+      x: { border: own('x') },
+    };
+    for (const order of orders) {
+      const wrong = await build(document(base, { card: { frame: to('line.thick') } }, { line: { thin: border(px(3)) } }, order));
+      assert.equal(wrong.shown('--x-border-width', THEME, DENSE), '3px');
+      assert.deepEqual(
+        wrong.warnings.filter((w) => w.includes('--x-border')),
+        [followed('--x-border-width')],
+      );
+      const right = await build(
+        document(written, { own: apart('frame', '{own.thick.w}', '{own.thick.c}') }, { own: { thin: { w: dimension(px(3)) } } }, order),
+        { bind: 'chain' },
+      );
+      assert.equal(right.shown('--x-border-width', THEME, DENSE), '1px');
+      assert.equal(right.shown('--x-border-width', DENSE), '3px');
+      assert.deepEqual(right.warnings, []);
+    }
+  });
+
+  it('is warned of where no modifier points a token, and two change the composite, and the way out is right', async () => {
+    const base = { line: { thin: border(px(1)) }, card: { border: to('line.thin') } };
+    const written = {
+      own: { ...apart('thin', px(1), srgb(0.2)), ...apart('card', '{own.thin.w}', '{own.thin.c}') },
+      line: { thin: own('thin') },
+      card: { border: own('card') },
+    };
+    // dark gives the border whole, its width as by default, and comes last
+    const wrong = await build(document(base, { line: { thin: border(px(1), srgb(1)) } }, { line: { thin: border(px(3)) } }, orders[1]));
+    assert.equal(wrong.shown('--line-thin', THEME, DENSE), '1px solid #ffffff');
+    assert.equal(wrong.shown('--card-border-width', THEME, DENSE), '3px');
+    assert.deepEqual(wrong.warnings, [followed('--card-border-width')]);
+    const right = await build(
+      document(written, { own: apart('thin', px(1), srgb(1)) }, { own: { thin: { w: dimension(px(3)) } } }, orders[1]),
+      { bind: 'chain' },
+    );
+    assert.equal(right.shown('--card-border-width', THEME, DENSE), '1px');
+    assert.deepEqual(right.warnings, []);
+  });
+
+  it('is warned of beside a context with no line of its own, where another context of that modifier has one', async () => {
+    const d = document(lines, halved, { line: { thin: border(px(3)) } }, orders[1]);
+    const theme = (d.modifiers as any).theme;
+    theme.contexts.dim = [{ line: { thin: border('{w}', srgb(1)) } }];
+    theme.$extensions['com.toghen'].css.contexts.dim = { selector: "[data-theme='dim']" };
+    const out = await build(d);
+    assert.equal(out.shown('--card-border-width', THEME, DENSE), 'calc(1px * 2)');
+    assert.equal(out.shown('--card-border-width', "[data-theme='dim']", DENSE), '3px');
+    assert.deepEqual(out.warnings, [followed('--card-border-width')]);
+  });
+
+  it('has the same way out where a line of a later default context takes the new one away', async () => {
+    const d = document(lines, halved, { card: { border: to('line.thick') } });
+    (d.modifiers as any).density.$extensions = { 'com.toghen': { css: { selector: "[data-density='{context}']" } } };
+    const out = await build(d);
+    assert.equal(out.shown('--card-border-width', THEME, "[data-density='cosy']"), '1px');
+    assert.deepEqual(out.warnings, [
+      `[@toghen/postcss] --card-border-width changes under 'theme' and 'density', and the later block wins where both apply, with a value that is not the one of the two together. ${CHAINED}`,
+    ]);
+    // the chain does not say it, since dark gives the member the value by default
+    const chain = await build(d, { bind: 'chain' });
+    assert.equal(chain.shown('--card-border-width', THEME, "[data-density='cosy']"), '1px');
+    assert.deepEqual(chain.warnings, [
+      `[@toghen/postcss] --card-border-width is wrong in context 'dark' of 'theme'. It comes from a composite that has no property for it, has the value by default there, and is written with a token that changes there. No line repairs it: where 'density' writes it too, its later line wins. ${OUT}, and use bind: 'chain', or declare it yourself.`,
+    ]);
+  });
+
+  it('is not said of a property that another message names, for another modifier too', async () => {
+    const base = { line: { thin: border(px(1)), thick: border(px(1)) }, card: { border: to('line.thin') } };
+    const d = document(base, { line: { thin: border(px(1), srgb(1)) } }, { line: { thin: border(px(3)) } }, orders[1]);
+    (d.modifiers as any).mood = {
+      default: 'calm',
+      contexts: { calm: [], wild: [{ card: { border: to('line.thick') } }] },
+      $extensions: spelled('mood', 'wild'),
+    };
+    (d.resolutionOrder as any).push({ $ref: '#/modifiers/mood' });
+    const named = (await build(d, { onUnresolved: 'warn' })).warnings.filter((w) => w.includes('--card-border-width'));
+    assert.equal(named.length, 1);
+    assert.match(named[0], /'mood' gives (it|them) back as by default/);
+  });
+
+  it('names a property once, and says nothing where the value is right', async () => {
+    const base = { line: { thin: border(px(1)), thick: border(px(1)) }, card: { border: to('line.thin') } };
+    // dark gives `card.border` itself: the message of a token given back names the width already
+    const d = document(base, { card: { border: to('line.thick') } }, { line: { thin: border(px(3)) } });
+    const out = await build(d, { onUnresolved: 'warn' });
+    assert.equal(out.warnings.filter((w) => w.includes('--card-border-width')).length, 1);
+    assert.match(out.warnings.find((w) => w.includes('--card-border-width'))!, /gives (it|them) back as by default/);
+    // both give the same width
+    const same = border(px(3));
+    assert.deepEqual((await build(document(base, { line: { thin: same } }, { line: { thin: same } }))).warnings, []);
+  });
+});

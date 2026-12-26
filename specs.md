@@ -227,6 +227,8 @@ the dark context of the tutorial, from [tutorial.out.css](./test/example-output/
 
 **A token that points elsewhere and lands on the same value** is written too, under `references: 'var'`, where something it refers to in either context has another value. With `line` as `{ink}`, and a dark context that changes `ink` and sets `line` to `{rule}`, which has the value `ink` had, the value of `line` is the same in both; the text left standing, `var(--ink)`, would follow `ink`. Where nothing it names changes, the old text gives the right value and no line is written. The same test, `varies`, decides what a context block and a `light-dark()` pair hold.
 
+**A member taken from a composite with no property for it** is asked about once more, by `strays`. `varies` looks at what the token refers to, one reference away, and the text of such a member is written from further on. Take `card.border` as `{line.thin}`, whose width is `{w}`, 2px. Dark makes `w` 1px and the width of `line.thin` `calc({w} * 2)`, 2px again. Nothing `card.border` refers to has another value, and the text left standing, `var(--w)`, shows 1px. So that text is read with the values of the context, and the member is written where it gives another value than its own. Only there: a text that gives the right value stays.
+
 **The base is the parent context, and `from` names it.** Without it the
 comparison is against the default context, which is right at the root and for a
 subtree whose parent is the default. A context nested inside another one, a
@@ -267,6 +269,8 @@ above it. A token is varied by a modifier when its CSS value is not the same in
 all of that modifier's contexts, every other modifier at its default, or when it
 points elsewhere in one of them and what it pointed to changes.
 
+A member that only `strays` finds is not varied by the modifier. It goes in the blocks of the contexts where the text of the defaults is wrong, and in no other. A line there holds the member with the other modifiers at their defaults, so it could take away a value that is right beside one of them. Each pair of contexts is asked first. Where the line would do that it is not written, the CSS stays as it was, and a warning names the member. Writing every member in every block was tried in December 2026, and it undid other modifiers. A nested element needs no more lines: the member's value is the one by default in such a context, and a descendant inherits it computed.
+
 **A collection with no modifiers writes its defaults alone.** A small system, or the first draft of one, has a base set and no contexts yet. The defaults block goes under the root selector; inside a layer, the order statement is `@layer defaults;` and the block sits in `defaults`. Adding a context later grows the output by that context's block.
 
 **A default context with no spelling gets no block, and no error.** The
@@ -288,6 +292,8 @@ Under `references: 'var'` the same token is written as its `var()`s, which the b
 **A token that only two modifiers together change is a warning, under either setting.** Compact points `t` at `rule`, which has the value `t` has by default, and dark changes `rule`. Neither varies `t` alone, so no block holds it. The resolver is asked for each pair of modifiers here too. What takes three modifiers to show is not looked for.
 
 **A member that one modifier takes from a composite, and a second changes there, is a warning under `'var'`.** Dark points `card.border` at `line.thick`, and compact changes the colour of `line.thick`, which has no property for it. Dark's block then holds the colour itself: the text follows what the composite refers to, and not the composite. Compact is not asked about otherwise, since it does not give `card.border`, and a later dark is otherwise taken as right for what it gives. The same holds where dark points `card.frame` there and `x.border` is `{card.frame}`: `frame` is no border property, so the block of `x.border` holds the colour, while the one of `card.frame` is right and nothing else is said. With `bind: 'chain'` the member gets the `Cannot chain` warning: see [Chains](#chains).
+
+The same member can be wrong where the modifier that writes it points nothing. Compact changes the width of `line.thin`, and dark points `card.frame` from `line.thin` to `line.thick`, of the width by default. Or both change `line.thin`, and dark gives the width by default. Dark's block leaves the width of the follower out, and compact's stays. This is a second warning, given where no other message names the property. Its way out is another one. A token for each value does not help alone: dark gives that token back as by default too, which only a chain can say. So it asks for `bind: 'chain'` as well.
 
 **A token with no value in one context, which a second modifier gives there, is a warning, under either setting.** Light and compact give `t`, and dark does not. Dark's block has nothing to write, so with compact the value that stands is the one at `:root`, light's. A context has no text to compare here, so the contexts where the token has no value are asked about on their own, each with every context of the other modifiers, against the text left standing there. Where the resolver gives no value either, nothing is said: there is nothing to be wrong against, and lib's `check()` lists the token.
 
