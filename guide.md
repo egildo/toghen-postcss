@@ -33,6 +33,7 @@ Every example uses the running example, the document `ds` in [the example's fold
 - **Build and migration**
   - [Theme a system with a map](#theme-a-system-with-a-map)
   - [When Lightning CSS runs after the plugin](#when-lightning-css-runs-after-the-plugin)
+  - [When the build has no PostCSS](#when-the-build-has-no-postcss)
   - [Move a stylesheet off the old directives](#move-a-stylesheet-off-the-old-directives)
   - [Fail the build on a missing token](#fail-the-build-on-a-missing-token)
   - [Troubleshoot](#troubleshoot)
@@ -855,7 +856,7 @@ Without the option, the build also says when one modifier changes a token and a 
 
 This one stops the build under `onUnresolved: 'throw'`.
 
-Three more are only warnings. Under `references: 'var'`, both modifiers can write a value of their own, and the later block, also that of its default context, takes the earlier one's away:
+Six more are only warnings. Under `references: 'var'`, both modifiers can write a value of their own, and the later block, also that of its default context, takes the earlier one's away:
 
 ```text
 [@toghen/postcss] --surface-stripe changes under 'theme' and 'density', and the later block wins where both apply, with a value that is not the one of the two together. Use bind: 'chain', or declare the combination yourself.
@@ -867,13 +868,35 @@ And a token can change only where two modifiers both apply. For example, compact
 [@toghen/postcss] --surface-stripe changes where 'theme' and 'density' both apply, and under neither alone, so the blocks of both leave it out: where both apply, the value without the two stays. Use bind: 'chain', or declare the combination yourself.
 ```
 
-Last, a token can have no value in one context, where the other modifier gives it one. For example, only light and compact give it a value. No block writes it under dark, so where dark and compact both apply light's value stays:
+A token can also have no value in one context, where the other modifier gives it one. For example, only light and compact give it a value. No block writes it under dark, so where dark and compact both apply light's value stays:
 
 ```text
 [@toghen/postcss] --surface-stripe has no value in context 'dark' of 'theme' alone, so no block writes it there. Where a context of 'density' that gives it one applies too, another value stays. Use bind: 'chain', or declare the combination yourself.
 ```
 
 Giving the token a value under dark is the simpler way out.
+
+Under `references: 'var'`, dark can also point a border at a whole other border, and compact can change that one. `line.thick` has no property for its colour, since `thick` is no border property. So dark's block holds the colour itself, and no `var()` follows compact:
+
+```text
+[@toghen/postcss] --card-border-color changes under 'theme', which takes it from a composite that has no property for it, and 'density' changes that composite: the block of 'theme' holds the value without 'density', and it stays where both apply. Write that composite out member by member, with a token for each value that changes, or declare the combination yourself.
+```
+
+Give `line.thick` the colour `{ink.thick}`, and let compact change `ink.thick`. Dark's block then holds `var(--ink-thick)`, which follows.
+
+The same border can go wrong where the modifier that gives the value by default is left out. In this case and the next, `density` comes before `theme` in the document's `resolutionOrder`. `card.border` is `{line.thin}` in every context. Compact makes `line.thin` 3px wide, and dark gives it whole again, with another colour and the width it has by default:
+
+```text
+[@toghen/postcss] --card-border-width changes under 'density', and comes from a composite that has no property for it. 'theme' changes a composite on the way there, or points to another, and gives it the value by default, so the block of 'theme' leaves it out: where both apply, the value of 'density' stays. Write out, member by member, its token and each composite behind it, with a token for each value, and use bind: 'chain', or declare the combination yourself.
+```
+
+Give `line.thin` the width `{thin.width}`, and `card.border` the width `{card.width}`, which is `{thin.width}`. Do the same for the other members. Compact and dark then change `thin.width`, and `bind: 'chain'` combines the two.
+
+Last, a member of such a border can be wrong in one context alone, and the line that repairs it would undo another modifier. The build then writes no line, and says so. The way out is the same:
+
+```text
+[@toghen/postcss] --card-border-width is wrong in context 'dark' of 'theme'. It comes from a composite that has no property for it, has the value by default there, and is written with a token that changes there. No line repairs it: where 'density' applies too, it would take a right value away. Write out, member by member, its token and each composite behind it, with a token for each value, and use bind: 'chain', or declare it yourself.
+```
 
 ## Theme a system with a map
 
@@ -940,6 +963,150 @@ Vite hands `css.lightningcss` to its minifier as well. `lightningcss` is Vite's 
 **Comments are dropped**, minified or not, so the descriptions that `descriptions: 'comment'` writes do not reach the built stylesheet.
 
 Every custom property, a chain's empty flags (`--scheme--dark: ;`) and the layer order survive. Lightning CSS folds a layer order statement into the blocks that follow it, and the cascade order stays the same. `test/lightningcss.test.ts` runs the running example's outputs, a chain's flags and a `light-dark()` pair through Lightning CSS 1.33.0 and checks this.
+
+## When the build has no PostCSS
+
+Bun, Rspack and a script that calls Lightning CSS have no PostCSS step to list the plugin in. Let the build run Toghen and the mixins polyfill on the text of each CSS file, and give the result to Lightning CSS. PostCSS is still installed and still does the work, as a library that your code calls. There is no PostCSS configuration.
+
+Install what the script imports. Bun and Rspack hold their own Lightning CSS, so leave `lightningcss` out there:
+
+```sh
+pnpm add -D @toghen/postcss @toghen/lib @csstools/postcss-mixins postcss lightningcss
+```
+
+Set `"type": "module"` in your `package.json`, which `pnpm init` may leave out. Without it Rspack cannot load the files below, and stops with `ERR_REQUIRE_ASYNC_MODULE`.
+
+The script is two small files, since Bun and Rspack need only the first. It turns the text of one file into CSS, with the `system` of [Set up the pipeline](#set-up-the-pipeline):
+
+```javascript
+// compile.js
+import postcss from 'postcss';
+import postcssMixins from '@csstools/postcss-mixins';
+import toghenPlugin from '@toghen/postcss';
+import { system } from './tokens/system.js';
+
+const pipeline = postcss([toghenPlugin({ system }), postcssMixins()]);
+
+export async function compile(css, from) {
+  const result = await pipeline.process(css, { from });
+  for (const warning of result.warnings()) console.warn(String(warning));
+  return result.css;
+}
+```
+
+The second hands Lightning CSS each file already compiled, the imported ones too:
+
+```javascript
+// build.js
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { bundleAsync, Features } from 'lightningcss';
+import { compile } from './compile.js';
+
+const { code, warnings } = await bundleAsync({
+  filename: 'styles/app.css',
+  minify: true,
+  exclude: Features.LightDark,
+  resolver: { read: async (file) => compile(await readFile(file, 'utf8'), file) },
+});
+for (const { message, loc } of warnings) console.warn(`${loc.filename}:${loc.line}: ${message}`);
+await mkdir('dist', { recursive: true });
+await writeFile('dist/app.css', code);
+```
+
+Run it with `node build.js`. The CSS is the one that PostCSS followed by Lightning CSS writes: `test/recipe.test.ts` runs these two files and compares. `exclude` keeps `light-dark()` as written when you add `targets`, for the reason in [When Lightning CSS runs after the plugin](#when-lightning-css-runs-after-the-plugin).
+
+**In Bun**, `compile` goes in a plugin:
+
+```javascript
+// bun.build.js
+import { compile } from './compile.js';
+
+const toghen = {
+  name: 'toghen',
+  setup(build) {
+    build.onLoad({ filter: /\.css$/ }, async ({ path }) => ({
+      contents: await compile(await Bun.file(path).text(), path),
+      loader: 'css',
+    }));
+  },
+};
+
+await Bun.build({ entrypoints: ['styles/app.css'], outdir: 'dist', minify: true, plugins: [toghen] });
+```
+
+Run it with `bun bun.build.js`. Bun 1.5.0 keeps `light-dark()` as written. Bun 1.4.5 rewrites each pair for a browser, its default target, as Lightning CSS does, `var(--buncss-light,#fff)var(--buncss-dark,#000)`, with the same faults. There, build the stylesheet on its own, apart from the scripts for the browser, and add `target: 'bun'`.
+
+**In Rspack**, `compile` goes in a loader:
+
+```javascript
+// toghen-loader.js
+import { compile } from './compile.js';
+
+export default function toghenLoader(css) {
+  const done = this.async();
+  compile(css, this.resourcePath).then((out) => done(null, out), done);
+}
+```
+
+```javascript
+// rspack.config.js
+import { rspack } from '@rspack/core';
+
+export default {
+  mode: 'production',
+  entry: './main.js',
+  module: {
+    rules: [{ test: /\.css$/, type: 'css/auto', use: ['./toghen-loader.js'] }],
+  },
+  optimization: {
+    minimizer: [
+      new rspack.SwcJsMinimizerRspackPlugin(),
+      new rspack.LightningCssMinimizerRspackPlugin({ minimizerOptions: { exclude: { lightDark: true } } }),
+    ],
+  },
+};
+```
+
+Here `main.js` imports `styles/app.css`. In production Rspack minifies the CSS with Lightning CSS, which rewrites `light-dark()` unless `exclude` is there. A list of minimizers replaces the default one, and so names the one for scripts as well. If your rule has `builtin:lightningcss-loader` too, list it before Toghen's loader, since the last one in `use` runs first, and give its `options` the same `exclude`.
+
+**In Vite, do not use the recipe.** Vite has PostCSS inside. Keep `css.transformer` at its default and list the two plugins in `vite.config.js`, with no other file:
+
+```javascript
+// vite.config.js
+import postcssMixins from '@csstools/postcss-mixins';
+import toghenPlugin from '@toghen/postcss';
+import { Features } from 'lightningcss';
+import { system } from './tokens/system.js';
+
+export default {
+  css: {
+    postcss: { plugins: [toghenPlugin({ system }), postcssMixins()] },
+    lightningcss: { exclude: Features.LightDark },
+  },
+};
+```
+
+A Vite plugin that calls `compile` misses every file that another stylesheet imports. Vite reads an `@import` from disk itself, and no plugin's `transform` sees that file. Say `app.css` imports this one:
+
+```css
+.label { color: t(text.default); background-color: t(palette.orange.100); }
+```
+
+The build ends with no error and no warning, and writes the reads as they were, the second with its number cut:
+
+```css
+.label{color:t(text.default);background-color:t(palette.orange.1)}
+```
+
+It is so with `css.transformer: 'lightningcss'` and with the default. With the configuration above, the same file gives `color:var(--text-default,#1a1a1a)`.
+
+**What the recipe does not do.** Each file is compiled alone, so:
+
+- **A layer given on an `@import` is not seen.** With `@import './tokens.css' layer(tokens);`, a bare `@toghen contexts;` in `tokens.css` is written without its sublayers `defaults`, `theme` and `density`, so a later modifier no longer wins whatever the selectors. Write the layer inside the file, `@layer tokens { @toghen contexts; }`, and import it plainly.
+- **Each file that applies a mixin needs its own `@toghen mixins;`.** Without it the `@apply` stays in the output. `build.js` prints Lightning CSS's `Unknown at rule: @apply`.
+- **There is no source map.**
+
+Measured with Lightning CSS 1.33.0, Bun 1.4.5 and 1.5.0, Rspack 2.3.7 and Vite 8.4.6.
 
 ## Move a stylesheet off the old directives
 
